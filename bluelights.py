@@ -234,3 +234,75 @@ class LotusLight:
         end = time.monotonic() + 2.0
         while not self._task.done() and time.monotonic() < end:
             time.sleep(0.05)
+
+
+# --------------------------------------------------------------------------- diagnostica
+
+def diagnose(addresses: list[str]) -> str:
+    """Rapporto dettagliato sulle strisce Bluetooth: cosa si vede, cosa espone e se accetta i comandi.
+    Durante la prova la striscia lampeggia rosso → verde → blu."""
+    try:
+        import bleak
+        from bleak import BleakClient, BleakScanner
+    except ImportError as e:
+        return f"  bleak: MANCA ({e}) → riavvia avvia.bat"
+    out = [f"  bleak {getattr(bleak, '__version__', '?')}"]
+
+    async def go():
+        try:
+            devs = await BleakScanner.discover(timeout=8.0, return_adv=True)
+        except Exception as e:  # noqa: BLE001
+            out.append(f"  ricerca Bluetooth fallita: {e!r} (Bluetooth del PC acceso?)")
+            return
+        strips = [(d, adv) for d, adv in devs.values() if is_strip_name(d.name or "")]
+        out.append(f"  dispositivi Bluetooth visti: {len(devs)} · strisce riconosciute: {len(strips)}")
+        for d, adv in strips:
+            out.append(f"   - {d.name} · {d.address} · segnale {adv.rssi} dBm · servizi {list(adv.service_uuids)}")
+        for addr in addresses:
+            out.append(f"\n  Prova su {addr}:")
+            dev = next((d for d, _ in devs.values() if d.address.upper() == addr.upper()), None)
+            if dev is None:
+                out.append("   non trovata nella ricerca (spenta, lontana o collegata al telefono)")
+                continue
+            client = BleakClient(dev)
+            try:
+                await client.connect(timeout=15.0)
+                out.append("   collegata")
+                await asyncio.sleep(0.5)
+                writable = []
+                for svc in client.services:
+                    for c in svc.characteristics:
+                        out.append(f"   {svc.uuid[4:8]} / {c.uuid} · {','.join(c.properties)}")
+                        if "write" in c.properties or "write-without-response" in c.properties:
+                            writable.append(c)
+                for c in writable:
+                    for resp in ([True] if "write" in c.properties else []) + \
+                                ([False] if "write-without-response" in c.properties else []):
+                        try:
+                            for frame in (cmd_power(True), cmd_color(255, 0, 0)):
+                                await client.write_gatt_char(c, frame, response=resp)
+                                await asyncio.sleep(0.6)
+                            out.append(f"   scrittura OK su {c.uuid[4:8]} (conferma={resp}) → ROSSO inviato")
+                        except Exception as e:  # noqa: BLE001
+                            out.append(f"   scrittura FALLITA su {c.uuid[4:8]} (conferma={resp}): {e!r}")
+                ch = next((client.services.get_characteristic(u) for u in WRITE_UUIDS
+                           if client.services.get_characteristic(u) is not None), None)
+                if ch is not None:
+                    for frame in (cmd_color(0, 255, 0), cmd_color(0, 0, 255)):
+                        await client.write_gatt_char(ch, frame, response="write" in ch.properties)
+                        await asyncio.sleep(0.8)
+                    out.append(f"   canale usato da OpenAmbient: {ch.uuid[4:8]} → VERDE e BLU inviati")
+                else:
+                    out.append("   nessun canale noto (fff3/ffe1/ffd9/ffe9/ff01): modello diverso")
+            except Exception as e:  # noqa: BLE001
+                out.append(f"   collegamento fallito: {e!r}")
+            finally:
+                try:
+                    await client.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+    try:
+        _Loop.run(go(), 90)
+    except Exception as e:  # noqa: BLE001
+        out.append(f"  errore: {e!r}")
+    return "\n".join(out)

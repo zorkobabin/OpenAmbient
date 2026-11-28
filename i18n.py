@@ -385,3 +385,4 @@ EN.update({
     "questo modello usa comandi cifrati, non ancora supportato": "this model uses encrypted commands, not supported yet",
     "modello di striscia non supportato (nessun canale di comando)": "unsupported strip model (no command channel)",
 })
+EN.update({"> prova Bluetooth in corso (circa 30 secondi)…": "> Bluetooth test in progress (about 30 seconds)…"})

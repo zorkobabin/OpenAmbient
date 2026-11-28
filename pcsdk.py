@@ -637,3 +637,8 @@ def diagnostics() -> str:
     except Exception as e:  # noqa: BLE001
         out.append(t("  errore lettura dispositivi: {e}", e=e))
     return "\n".join(out)
+
+
+def diagnostics_ble(addresses) -> str:
+    import bluelights
+    return "\n— Bluetooth (Lotus Lantern / ELK-BLEDOM)\n" + bluelights.diagnose(list(addresses))

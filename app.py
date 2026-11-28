@@ -734,12 +734,25 @@ class DiagDialog(Dialog):
             app.set_status(t("Diagnostica copiata negli appunti."))
         neon_button(self, t("COPIA TESTO"), copy, CYAN, 140, 32).pack(pady=(0, 14))
 
+        ble = [d.light_id or d.ip for d in app.cfg.devices if d.kind == "lotus"]
+        if ble and app.engine.running:
+            app.stop_engine()          # il Bluetooth accetta una sola connessione: la prova ha bisogno della striscia
+
         def run():
             import pcsdk
             try:
                 txt = pcsdk.diagnostics()
             except Exception as e:  # noqa: BLE001
                 txt = t("Errore diagnostica: {e}", e=e)
+            show(txt + ("\n\n" + t("> prova Bluetooth in corso (circa 30 secondi)…") if ble else ""))
+            if ble:
+                try:
+                    txt += "\n" + pcsdk.diagnostics_ble(ble)
+                except Exception as e:  # noqa: BLE001
+                    txt += "\n" + t("Errore diagnostica: {e}", e=e)
+                show(txt)
+
+        def show(txt):
             app.after(0, lambda: (box.delete("1.0", "end"), box.insert("end", txt)))
         threading.Thread(target=run, daemon=True).start()
 
