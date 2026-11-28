@@ -1,0 +1,9 @@
+# versioni bloccate: un aggiornamento automatico non può introdurre codice nuovo senza che tu lo scelga
+customtkinter==6.0.0
+mss==10.2.0
+numpy==2.5.5
+openrgb-python==0.3.8
+pyaudiowpatch==0.2.12.9; sys_platform == "win32"
+pywin32==312; sys_platform == "win32"
+cuesdk==4.0.84; sys_platform == "win32"
+pillow==13.0.0

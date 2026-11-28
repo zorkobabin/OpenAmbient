@@ -1,0 +1,119 @@
+<p align="center"><img src="docs/icon.png" width="110"></p>
+
+<h1 align="center">OpenAmbient</h1>
+<p align="center"><b>Le luci della stanza seguono lo schermo e la musica del PC.</b><br>
+Un progetto di <b>Zoran Pavlovic</b> · open source (GPL-3.0) · Windows</p>
+
+---
+
+OpenAmbient cattura i colori dello schermo (o l'audio del PC) e li invia **in rete locale** alle luci smart
+della stanza e all'RGB del PC: niente cloud, niente account.
+
+<p align="center">
+  <a href="https://github.com/zorkobabin/OpenAmbient/releases/latest"><b>⬇️ Scarica OpenAmbient per Windows</b></a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/luci.png" width="31%" alt="Le luci">
+  <img src="docs/screenshots/dettaglio.png" width="31%" alt="Impostazioni di una luce">
+  <img src="docs/screenshots/musica.png" width="31%" alt="Profilo Musica">
+</p>
+
+## Profili con un clic
+| | |
+|---|---|
+| 🎬 **Cinema** | segue lo schermo, transizioni morbide, luce più bassa |
+| 🎮 **Gaming** | segue lo schermo, reazione rapida, colori vivi |
+| 🎵 **Musica** | segue l'audio del PC: pulsa sui bassi e cambia colore |
+| 💼 **Lavoro** | luce bianca neutra fissa |
+| 🌙 **Relax** | luce calda e bassa fissa |
+
+Nel profilo Musica puoi scegliere la combinazione di colori: **Arcobaleno, Rave, Concerto, Party, Christmas**.
+
+Ogni luce ha la sua icona (lampadina, plafoniera, lampada da terra/tavolo, barra, striscia LED, ventola, RAM,
+mouse, tastiera, scheda video, CPU): cliccando la scheda si apre il menu completo con la scelta dell'icona.
+
+## Prestazioni
+In *Schermo → Prestazioni*: **Leggera** (PC poco potenti/portatili), **Bilanciata** (consigliata), **Massima**.
+Quando l'immagine è ferma (desktop, pausa) l'app rallenta da sola per risparmiare CPU.
+
+## Limiti noti
+- Giochi in schermo intero *esclusivo*: possono risultare neri alla cattura → usa *finestra senza bordi*.
+- Video protetti (Netflix, Prime, Disney+ nel browser): la cattura dà nero → le luci scendono al minimo.
+- Con l'HDR di Windows attivo i colori catturati possono risultare più spenti.
+- Le luci Wi-Fi accettano un numero limitato di comandi al secondo (WiZ ~10, Bridge Hue ~10 in totale):
+  per l'effetto più reattivo usa luci "veloci" (Govee, WLED, LIFX, RGB del PC).
+
+## Luci compatibili
+**In rete:** WiZ · Govee (LAN) · Philips Hue (Bridge) · IKEA DIRIGERA · Nanoleaf · WLED · LIFX · Yeelight ·
+Home Assistant (per Tapo, Matter, Shelly, Zigbee…).
+**Periferiche PC:** Razer Chroma (Synapse) · Logitech G (G HUB) · Corsair iCUE (RAM, ventole…) · ASUS Aura
+(Armoury Crate) · OpenRGB (schede madri, schede video, ventole ARGB, Strimer…).
+
+*I nomi dei prodotti sono marchi dei rispettivi proprietari e sono citati solo per indicare la compatibilità.
+OpenAmbient non è affiliato né approvato da nessuno di essi.*
+
+## Download
+| Versione | Per chi | Come |
+|---|---|---|
+| **Portable** (consigliata) | tutti | scarica `OpenAmbient-portable.zip` da [Releases](https://github.com/zorkobabin/OpenAmbient/releases/latest), estrai, apri `OpenAmbient.exe` |
+| **Dal codice** | chi vuole modificarlo | installa [Python 3.11+](https://www.python.org/downloads/windows/) (spunta *Add python.exe to PATH*), scarica il codice (*Code → Download ZIP*), doppio clic su `avvia.bat` |
+
+La versione portable non installa nulla: impostazioni e dati restano nella cartella `data` accanto all'exe.
+Puoi verificare che il file sia quello originale confrontando l'impronta SHA-256 con il file `.sha256` della release.
+Windows può avvisare "editore sconosciuto" perché l'exe non è firmato: *Ulteriori informazioni → Esegui comunque*.
+
+## Cosa serve
+Per le **luci della stanza** non serve altro: bastano le luci collegate alla stessa rete del PC.
+Per le **periferiche del PC** serve il programma del produttore (solo quelli dei dispositivi che hai):
+
+| Dispositivi | Programma da installare | Cosa attivare |
+|---|---|---|
+| Razer (mouse, tastiere…) | [Razer Synapse 4 + Chroma](https://www.razer.com/synapse-4) | *Chroma Connect / app di terze parti* attivo |
+| Logitech G | [Logitech G HUB](https://www.logitechg.com/innovation/g-hub.html) | *Consenti ai giochi e alle applicazioni di controllare l'illuminazione* |
+| Corsair (RAM, ventole, periferiche) | [Corsair iCUE](https://www.corsair.com/s/downloads) | *Impostazioni → Abilita SDK* |
+| ASUS Aura (scheda madre, GPU) | [Armoury Crate](https://www.asus.com/supportonly/Armoury%20Crate/HelpDesk_Download/) | se OpenAmbient non vede nulla, usa OpenRGB |
+| Tutto il resto dell'RGB del PC (schede madri, schede video, ventole ARGB, Lian Li Strimer…) | [OpenRGB 1.0 o successivo](https://openrgb.org/releases.html) | *SDK Server → Start Server* (solo su questo PC) |
+
+Nelle app delle luci di rete attiva il controllo locale: **WiZ** → *Impostazioni → Consenti comunicazione locale*;
+**Govee Home** → luce → *LAN Control*; **Yeelight** → *Controllo LAN*. Hue, IKEA e Nanoleaf si abbinano dall'app
+(procedura guidata col pulsante **+**).
+
+## Guida rapida
+1. **Apri OpenAmbient** e premi 🔍: cerca da solo le luci nella rete e le periferiche del PC.
+   Quelle che non trova le aggiungi con **+**.
+2. **Prova ogni luce** con *TEST* (lampeggia rosso, verde, blu) per riconoscerla.
+3. **Scegli un profilo** in alto: Cinema, Gaming, Musica, Lavoro, Relax. Lo schermo/la musica partono da soli.
+4. **Clic su una scheda** per le regolazioni: intensità, morbidezza, zona dello schermo, icona e, in *Avanzate*,
+   intensità minima, comportamento con schermo nero, colori diversi per zona.
+5. **Avvia/Ferma** col pulsante verde in alto a destra.
+
+**Se la ricerca non trova le luci:** clic destro su `consenti_firewall.bat` (nella portable: stesso nome nella
+cartella) → *Esegui come amministratore*. Apre il firewall **solo** per OpenAmbient e **solo** sulle reti *Private*;
+controlla anche che la rete Wi-Fi di casa sia impostata come *Privata* in Windows.
+**Se una periferica del PC non compare:** controlla che il programma del produttore sia aperto e che l'opzione
+della tabella sopra sia attiva, poi premi *Diagnostica PC*.
+
+## Sicurezza
+- Nessuna porta in ascolto permanente, nessun dato inviato su Internet (l'unica richiesta esterna è la ricerca
+  dei Bridge Hue su `discovery.meethue.com`).
+- Le chiavi degli hub sono salvate cifrate con Windows DPAPI.
+- Certificati autofirmati accettati solo verso indirizzi della rete locale.
+- Dipendenze a versioni bloccate; l'eseguibile è costruito da GitHub Actions direttamente da questo codice.
+- **OpenRGB:** usa la 1.0 o successiva (le versioni precedenti avevano vulnerabilità gravi nel server di rete),
+  lascia il server solo su questo PC e non fargli gestire la RAM DDR5 se la gestisce già un altro programma.
+- Non serve avviare OpenAmbient come amministratore.
+
+Segnalazioni di sicurezza: vedi [SECURITY.md](SECURITY.md).
+
+## Licenza
+GPL-3.0 — vedi [LICENSE](LICENSE). Software fornito **senza alcuna garanzia**.
+Librerie di terze parti: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
+
+### English
+**OpenAmbient** syncs your room lights and PC RGB with what's on screen or with the music playing on your PC —
+locally, no cloud. One-click profiles (Cinema, Gaming, Music, Work, Relax). Supports WiZ, Govee, Philips Hue,
+IKEA DIRIGERA, Nanoleaf, WLED, LIFX, Yeelight, Home Assistant, Razer Chroma, Logitech G, Corsair iCUE,
+ASUS Aura and OpenRGB. Download the portable build from *Releases*. GPL-3.0, by Zoran Pavlovic.

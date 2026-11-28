@@ -1,0 +1,1166 @@
+"""OpenAmbient - interfaccia grafica.
+Un progetto di Zoran Pavlovic. Licenza GPL-3.0."""
+from __future__ import annotations
+
+import socket
+import threading
+import time
+
+import customtkinter as ctk
+
+import brands
+import core
+from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
+
+APP_NAME = "OpenAmbient"
+APP_VERSION = "1.0"
+AUTHOR = "Zoran Pavlovic"
+
+# ----------------------------------------------------------------------------- tema neon
+BG = "#07070d"          # sfondo finestra
+PANEL = "#0f0f1a"       # pannelli
+CARD = "#141424"        # schede luci
+CARD_HI = "#1b1b30"
+LINE = "#26263f"        # bordi spenti
+TEXT = "#e6e6f5"
+MUTED = "#7c7c9e"
+CYAN = "#00f0ff"
+MAGENTA = "#ff2a6d"
+VIOLET = "#a855f7"
+YELLOW = "#f9f871"
+AMBER = "#ff9f1c"
+GREEN = "#39ff88"
+
+PROFILE_COLORS = {"Cinema": MAGENTA, "Gaming": CYAN, "Musica": VIOLET, "Lavoro": YELLOW, "Relax": AMBER}
+
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("dark-blue")
+
+LABEL_TO_KIND = {v: k for k, v in brands.KIND_LABELS.items()}
+SEGMENT_KINDS = {"govee", "wled", "openrgb", "asus", "corsair"}
+
+
+_ICON_CACHE = {}
+
+
+def icon_img(name, color=CYAN, size=36):
+    """Icona della libreria (icons/<nome>.png) colorata nel colore richiesto."""
+    key = (name, color, size)
+    if key not in _ICON_CACHE:
+        from PIL import Image
+        try:
+            base = Image.open(core.resource_path(f"icons/{name}.png")).convert("RGBA")
+        except OSError:
+            base = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
+        tinted = Image.new("RGBA", base.size, color)
+        tinted.putalpha(base.getchannel("A"))
+        _ICON_CACHE[key] = ctk.CTkImage(light_image=tinted, dark_image=tinted, size=(size, size))
+    return _ICON_CACHE[key]
+
+
+def font(size=13, weight="normal", mono=False):
+    return ctk.CTkFont(family="Consolas" if mono else "Segoe UI", size=size, weight=weight)
+
+
+def hexcolor(rgb) -> str:
+    r, g, b = (max(0, min(255, int(c))) for c in rgb)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def dim(hexc, k=0.25):
+    """Versione scura di un colore neon (per il riempimento dei pulsanti)."""
+    r, g, b = (int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+    return hexcolor((r * k, g * k, b * k))
+
+
+def neon_button(master, text, command, color=CYAN, width=120, height=34, filled=False, **kw):
+    return ctk.CTkButton(master, text=text, command=command, width=width, height=height, corner_radius=6,
+                         border_width=1, border_color=color, fg_color=color if filled else dim(color, 0.18),
+                         hover_color=dim(color, 0.4) if not filled else dim(color, 0.75),
+                         text_color=BG if filled else color, font=font(13, "bold"), **kw)
+
+
+def ghost_button(master, text, command, width=100, height=30, color=MUTED):
+    return ctk.CTkButton(master, text=text, command=command, width=width, height=height, corner_radius=6,
+                         border_width=1, border_color=LINE, fg_color="transparent", hover_color=CARD_HI,
+                         text_color=color, font=font(12))
+
+
+def option(master, values, command, width=140, color=CYAN):
+    return ctk.CTkOptionMenu(master, values=values, command=command, width=width, height=28, corner_radius=6,
+                             fg_color=PANEL, button_color=dim(color, 0.35), button_hover_color=dim(color, 0.55),
+                             dropdown_fg_color=PANEL, dropdown_hover_color=CARD_HI, text_color=TEXT,
+                             dropdown_text_color=TEXT, font=font(12))
+
+
+def neon_switch(master, text, value, command, color=CYAN):
+    sw = ctk.CTkSwitch(master, text=text, progress_color=color, button_color=TEXT, button_hover_color=color,
+                       fg_color=LINE, text_color=TEXT, font=font(12))
+    if value:
+        sw.select()
+    sw.configure(command=lambda: command(bool(sw.get())))
+    return sw
+
+
+def hint(master, text, size=11, wrap=700):
+    return ctk.CTkLabel(master, text=text, text_color=MUTED, font=font(size), anchor="w",
+                        wraplength=wrap, justify="left")
+
+
+class CircleButton(ctk.CTkFrame):
+    """Pulsante perfettamente rotondo, senza bordo (icona al centro)."""
+
+    def __init__(self, master, text, command, color=CYAN, size=58, icon_size=22):
+        super().__init__(master, width=size, height=size, corner_radius=size // 2, fg_color=dim(color, 0.22),
+                         border_width=0)
+        self.pack_propagate(False)
+        self.grid_propagate(False)
+        self.color, self.command, self.active = color, command, False
+        self.lbl = ctk.CTkLabel(self, text=text, text_color=color, font=ctk.CTkFont(size=icon_size, weight="bold"),
+                                fg_color="transparent")
+        self.lbl.place(relx=0.5, rely=0.5, anchor="center")
+        for w in (self, self.lbl):
+            w.bind("<Button-1>", lambda e: self.command())
+            w.bind("<Enter>", lambda e: self._paint(hover=True))
+            w.bind("<Leave>", lambda e: self._paint())
+            w.configure(cursor="hand2")
+
+    def set_active(self, active):
+        self.active = active
+        self._paint()
+
+    def _paint(self, hover=False):
+        if self.active:
+            self.configure(fg_color=self.color if not hover else dim(self.color, 0.8))
+            self.lbl.configure(text_color=BG)
+        else:
+            self.configure(fg_color=dim(self.color, 0.45 if hover else 0.22))
+            self.lbl.configure(text_color=self.color)
+
+
+class Slider(ctk.CTkFrame):
+    """Slider neon con etichetta, valore e spiegazione opzionale."""
+
+    def __init__(self, master, label, from_, to, value, on_change, steps=None, fmt="{:.0f}", color=CYAN,
+                 help_text=None):
+        super().__init__(master, fg_color="transparent")
+        self.fmt, self.on_change = fmt, on_change
+        self.columnconfigure(1, weight=1)
+        ctk.CTkLabel(self, text=label, width=160, anchor="w", text_color=TEXT, font=font(12)).grid(
+            row=0, column=0, sticky="w")
+        self.slider = ctk.CTkSlider(self, from_=from_, to=to, number_of_steps=steps, command=self._changed,
+                                    progress_color=color, button_color=color, button_hover_color=TEXT,
+                                    fg_color=LINE, height=14)
+        self.slider.set(value)
+        self.slider.grid(row=0, column=1, sticky="ew", padx=8)
+        self.val = ctk.CTkLabel(self, text=fmt.format(value), width=46, anchor="e", text_color=color,
+                                font=font(12, "bold", mono=True))
+        self.val.grid(row=0, column=2)
+        if help_text:
+            hint(self, help_text, 10).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 2))
+
+    def _changed(self, v):
+        self.val.configure(text=self.fmt.format(v))
+        self.on_change(v)
+
+
+# ============================================================================ scheda luce
+
+class DeviceCard(ctk.CTkFrame):
+    def __init__(self, master, app: "App", dev: DeviceConfig):
+        super().__init__(master, corner_radius=10, fg_color=CARD, border_width=1, border_color=LINE)
+        self.app, self.dev = app, dev
+        self.columnconfigure(0, weight=1)
+        self.adv_open = False
+
+        # --- intestazione: anteprima, nome, tipo, attiva, test
+        top = ctk.CTkFrame(self, fg_color="transparent")
+        top.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 4))
+        top.columnconfigure(2, weight=1)
+        sw = ctk.CTkFrame(top, fg_color="transparent")
+        sw.grid(row=0, column=0, rowspan=2, padx=(0, 12))
+        self.sw_screen = ctk.CTkFrame(sw, width=18, height=18, corner_radius=9, fg_color=LINE)
+        self.sw_screen.grid(row=0, column=0, padx=2)
+        self.sw_light = ctk.CTkFrame(sw, width=30, height=30, corner_radius=15, fg_color=LINE,
+                                     border_width=2, border_color=LINE)
+        self.sw_light.grid(row=0, column=1, padx=2)
+
+        self.name = ctk.CTkEntry(top, width=230, height=28, fg_color="transparent", border_width=0,
+                                 text_color=TEXT, font=font(14, "bold"))
+        self.name.insert(0, dev.name or dev.ip)
+        self.name.bind("<FocusOut>", lambda e: self._set("name", self.name.get()))
+        self.name.grid(row=0, column=1, sticky="w")
+        where = "questo PC" if dev.ip == "local" else (dev.url or dev.ip)
+        kind = brands.KIND_LABELS.get(dev.kind, dev.kind).replace("PC · ", "").split(" (")[0]
+        ctk.CTkLabel(top, text=f"{kind.upper()}  ·  {where}", text_color=MUTED, font=font(10, mono=True)).grid(
+            row=1, column=1, sticky="w", padx=6)
+        neon_switch(top, "", dev.enabled, lambda v: self._set("enabled", v), GREEN).grid(row=0, column=3, padx=4)
+        neon_button(top, "TEST", self._test, CYAN, width=64, height=28).grid(row=0, column=4, padx=4)
+
+        # --- regolazioni essenziali
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 10))
+        body.columnconfigure(0, weight=1)
+        Slider(body, "Intensità", 1, 100, dev.intensity, lambda v: self._set("intensity", int(v)), 99).grid(
+            row=0, column=0, sticky="ew", pady=2)
+        Slider(body, "Morbidezza", 0, 0.95, dev.smoothing, lambda v: self._set("smoothing", float(v)), 19,
+               "{:.2f}", MAGENTA).grid(row=1, column=0, sticky="ew", pady=2)
+        zr = ctk.CTkFrame(body, fg_color="transparent")
+        zr.grid(row=2, column=0, sticky="ew", pady=(4, 2))
+        ctk.CTkLabel(zr, text="Zona schermo", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
+        z = option(zr, ZONES, lambda v: self._set("zone", v), 130)
+        z.set(dev.zone)
+        z.pack(side="left", padx=8)
+        self.adv_btn = ghost_button(zr, "Avanzate  ▾", self.toggle_adv, 110, 28)
+        self.adv_btn.pack(side="right")
+
+        # --- avanzate (nascoste)
+        self.adv = ctk.CTkFrame(self, fg_color=PANEL, corner_radius=8, border_width=1, border_color=LINE)
+        self.adv.columnconfigure(0, weight=1)
+        self._build_adv()
+
+    def _build_adv(self):
+        a, dev = self.adv, self.dev
+        r = 0
+
+        def add(w, pady=2):
+            nonlocal r
+            w.grid(row=r, column=0, sticky="ew", padx=10, pady=pady)
+            r += 1
+
+        add(Slider(a, "Intensità minima", 1, 100, dev.min_intensity, lambda v: self._set("min_intensity", int(v)),
+                   99, help_text="Luce che resta nelle scene scure."), (8, 2))
+        dk = ctk.CTkFrame(a, fg_color="transparent")
+        ctk.CTkLabel(dk, text="Con schermo nero", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
+        labels = list(core.DARK_MODES.values())
+        dm = option(dk, labels, lambda v: self._set("dark", {l: k for k, l in core.DARK_MODES.items()}[v]), 150)
+        dm.set(core.DARK_MODES.get(dev.dark, labels[0]))
+        dm.pack(side="left", padx=8)
+        add(dk, (6, 0))
+        add(hint(a, "Cosa fa la luce quando la sua zona è nera: tiene l'ultimo colore all'intensità minima, "
+                    "va su un bianco tenue o si spegne.", wrap=520))
+        add(Slider(a, "Saturazione luce", 0.5, 2.0, dev.saturation, lambda v: self._set("saturation", float(v)),
+                   15, "{:.1f}", VIOLET, help_text="Colori più vivi (>1) o più tenui (<1) solo per questa luce."))
+        top_rate = core.MAX_RATE.get(dev.kind, 30)
+        add(Slider(a, "Aggiornamenti/sec", 1, top_rate, min(dev.max_rate, top_rate),
+                   lambda v: self._set("max_rate", float(v)), None, color=MUTED,
+                   help_text="Già impostato bene dai profili: di solito non serve toccarlo."))
+        add(neon_switch(a, "Luminosità segue schermo/musica", dev.dynamic_brightness,
+                        lambda v: self._set("dynamic_brightness", v)))
+
+        if dev.kind == "wiz":
+            box = ctk.CTkFrame(a, fg_color="transparent")
+            ctk.CTkLabel(box, text="Luce centrale", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
+            cm = option(box, CENTER_MODES, lambda v: self._set("center_mode", v), 160)
+            cm.set(dev.center_mode)
+            cm.pack(side="left", padx=8)
+            ghost_button(box, "Prova", self._test_center, 70, 28, CYAN).pack(side="left")
+            add(box, (6, 2))
+            add(Slider(a, "Intensità centrale", 0, 100, dev.center_level, lambda v: self._set("center_level", int(v)),
+                       100, color=YELLOW))
+            add(neon_switch(a, "Bianco per colori chiari (colori più tenui)", dev.pastel_white,
+                            lambda v: self._set("pastel_white", v), YELLOW))
+
+        if dev.kind in SEGMENT_KINDS:
+            add(neon_switch(a, "Colori diversi lungo la luce", dev.segment_mode,
+                            lambda v: self._set("segment_mode", v, restart=True), MAGENTA), (6, 2))
+            seg = ctk.CTkFrame(a, fg_color="transparent")
+            ctk.CTkLabel(seg, text="Zone · direzione", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
+            self.nseg = ctk.CTkEntry(seg, width=46, height=28, fg_color=CARD, border_color=LINE, text_color=TEXT)
+            self.nseg.insert(0, str(dev.segments))
+            self.nseg.bind("<FocusOut>", self._set_segments)
+            self.nseg.bind("<Return>", self._set_segments)
+            self.nseg.pack(side="left", padx=(8, 6))
+            lay = option(seg, LAYOUTS, lambda v: self._set("segment_layout", v), 120, MAGENTA)
+            lay.set(dev.segment_layout)
+            lay.pack(side="left", padx=6)
+            neon_switch(seg, "Inverti", dev.reverse, lambda v: self._set("reverse", v), MAGENTA).pack(side="left", padx=6)
+            add(seg)
+            add(hint(a, "Divide lo schermo in N parti: verticale = dall'alto in basso, orizzontale = da sinistra a "
+                        "destra. «Inverti» ribalta l'ordine se il colore scorre al contrario.", 10))
+
+        bottom = ctk.CTkFrame(a, fg_color="transparent")
+        ctk.CTkButton(bottom, text="Rimuovi luce", width=110, height=26, corner_radius=6, fg_color="transparent",
+                      border_width=1, border_color=dim(MAGENTA, 0.6), hover_color=dim(MAGENTA, 0.25),
+                      text_color=MAGENTA, font=font(11), command=lambda: self.app.remove_device(self.dev)
+                      ).pack(side="right")
+        add(bottom, (8, 10))
+
+    def toggle_adv(self):
+        self.adv_open = not self.adv_open
+        if self.adv_open:
+            self.adv.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 12))
+            self.adv_btn.configure(text="Avanzate  ▴", text_color=CYAN, border_color=CYAN)
+        else:
+            self.adv.grid_remove()
+            self.adv_btn.configure(text="Avanzate  ▾", text_color=MUTED, border_color=LINE)
+
+    def _set(self, key, value, restart=False):
+        setattr(self.dev, key, value)
+        self.app.schedule_save()
+        if restart and self.app.engine.running:
+            self.app.restart_engine()
+
+    def _set_segments(self, _=None):
+        try:
+            n = max(1, min(64, int(self.nseg.get())))
+        except ValueError:
+            n = self.dev.segments
+        self.nseg.delete(0, "end")
+        self.nseg.insert(0, str(n))
+        self._set("segments", n)
+
+    def _test(self):
+        name = self.dev.name or self.dev.ip
+        if self.app.engine.running:
+            self.app.stop_engine()
+        self.app.set_status(f"Test «{name}»: rosso → verde → blu → bianco…")
+
+        def run():
+            try:
+                info = core.test_device(self.dev)
+                msg = f"Test «{name}» inviato." + (f" {info}" if info else "")
+            except Exception as e:  # noqa: BLE001
+                msg = f"Test «{name}» non riuscito: {e}"
+            self.app.after(0, lambda: self.app.set_status(msg))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _test_center(self):
+        if self.app.engine.running:
+            self.app.stop_engine()
+        report = lambda msg: self.app.after(0, lambda: self.app.set_status(msg))  # noqa: E731
+        threading.Thread(target=core.test_center, args=(self.dev, report), daemon=True).start()
+
+    def update_preview(self, source, light, bri):
+        self.sw_screen.configure(fg_color=hexcolor(source))
+        k = 0.35 + 0.65 * max(0.0, min(1.0, bri / 100.0))
+        c = hexcolor([v * k for v in light])
+        self.sw_light.configure(fg_color=c, border_color=hexcolor(light))
+
+
+# ============================================================================ scheda compatta (griglia)
+
+class MiniCard(ctk.CTkFrame):
+    """Scheda compatta nella griglia: anteprima colore, nome, on/off. Un clic apre il menu completo."""
+
+    def __init__(self, master, app: "App", dev: DeviceConfig):
+        super().__init__(master, corner_radius=14, fg_color=CARD, border_width=1, border_color=LINE,
+                         height=132)
+        self.app, self.dev = app, dev
+        self.grid_propagate(False)
+        self.columnconfigure(1, weight=1)
+        left = ctk.CTkFrame(self, fg_color="transparent")
+        left.grid(row=0, column=0, rowspan=2, padx=(14, 10), pady=(16, 0), sticky="n")
+        self.ic = ctk.CTkLabel(left, text="", image=icon_img(core.default_icon(dev), CYAN if dev.enabled else MUTED, 40))
+        self.ic.pack(side="left")
+        self.orb = ctk.CTkFrame(left, width=16, height=16, corner_radius=8, fg_color=LINE,
+                                border_width=1, border_color=LINE)
+        self.orb.pack(side="left", padx=(8, 0), anchor="s", pady=(0, 2))
+        name = dev.name or dev.ip
+        self.title = ctk.CTkLabel(self, text=name if len(name) <= 22 else name[:21] + "…", anchor="w",
+                                  text_color=TEXT, font=font(13, "bold"))
+        self.title.grid(row=0, column=1, sticky="sw", pady=(18, 0), padx=(0, 10))
+        kind = brands.KIND_LABELS.get(dev.kind, dev.kind).replace("PC · ", "").split(" (")[0]
+        self.kind = ctk.CTkLabel(self, text=kind.upper(), anchor="w", text_color=MUTED, font=font(9, mono=True))
+        self.kind.grid(row=1, column=1, sticky="nw", padx=(0, 10))
+        bottom = ctk.CTkFrame(self, fg_color="transparent")
+        bottom.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 12))
+        bottom.columnconfigure(1, weight=1)
+        neon_switch(bottom, "", dev.enabled, self._toggle, GREEN).grid(row=0, column=0, sticky="w")
+        self.val = ctk.CTkLabel(bottom, text=f"{dev.intensity}%", text_color=CYAN, font=font(12, "bold", mono=True))
+        self.val.grid(row=0, column=1, sticky="w", padx=(4, 0))
+        ctk.CTkButton(bottom, text="⋯", width=34, height=28, corner_radius=14, border_spacing=0, fg_color=PANEL,
+                      hover_color=CARD_HI,
+                      text_color=MUTED, font=font(15, "bold"), command=self.open).grid(row=0, column=2, sticky="e")
+        for w in (self, self.orb, self.ic, left, self.title, self.kind):
+            w.bind("<Button-1>", lambda e: self.open())
+            w.bind("<Enter>", lambda e: self.configure(border_color=dim(CYAN, 0.7)))
+            w.bind("<Leave>", lambda e: self.configure(border_color=LINE))
+        self.refresh()
+
+    def _toggle(self, v):
+        self.dev.enabled = v
+        self.app.schedule_save()
+        self.refresh()
+
+    def refresh(self):
+        self.val.configure(text=f"{self.dev.intensity}%" if self.dev.enabled else "spenta",
+                           text_color=CYAN if self.dev.enabled else MUTED)
+        self.ic.configure(image=icon_img(core.default_icon(self.dev), CYAN if self.dev.enabled else MUTED, 40))
+
+    def open(self):
+        DetailDialog(self.app, self.dev)
+
+    def update_preview(self, source, light, bri):
+        k = 0.35 + 0.65 * max(0.0, min(1.0, bri / 100.0))
+        self.orb.configure(fg_color=hexcolor([v * k for v in light]), border_color=hexcolor(light))
+
+
+# ============================================================================ finestre secondarie
+
+class Dialog(ctk.CTkToplevel):
+    def __init__(self, app, title, size="560x520"):
+        super().__init__(app)
+        self.app = app
+        self.title(title)
+        self.geometry(size)
+        self.configure(fg_color=BG)
+        self.transient(app)
+        self.after(200, self.lift)
+
+
+class AddDialog(Dialog):
+    """Aggiungi una luce: scegli il tipo, poi IP o collegamento guidato."""
+
+    def __init__(self, app):
+        super().__init__(app, "Aggiungi luce", "520x300")
+        self.columnconfigure(0, weight=1)
+        ctk.CTkLabel(self, text="AGGIUNGI LUCE", text_color=CYAN, font=font(16, "bold", mono=True)).grid(
+            row=0, column=0, sticky="w", padx=18, pady=(16, 4))
+        hint(self, "Scegli il tipo. Le luci in rete (WiZ, Govee, WLED, LIFX, Yeelight) vogliono l'IP; hub e "
+                   "periferiche del PC si collegano con una procedura guidata.", wrap=470).grid(row=1, column=0, sticky="w",
+                                                                                      padx=18)
+        self.kind = option(self, list(brands.KIND_LABELS.values()), self._changed, 360)
+        self.kind.grid(row=2, column=0, sticky="w", padx=18, pady=(14, 6))
+        self.ip = ctk.CTkEntry(self, placeholder_text="IP es. 192.168.1.50", width=360, height=32,
+                               fg_color=PANEL, border_color=LINE, text_color=TEXT)
+        self.ip.grid(row=3, column=0, sticky="w", padx=18, pady=6)
+        self.msg = hint(self, "")
+        self.msg.grid(row=4, column=0, sticky="w", padx=18)
+        neon_button(self, "AGGIUNGI", self.add, CYAN, 140, 36, filled=True).grid(row=5, column=0, sticky="e",
+                                                                                padx=18, pady=16)
+        self._changed(self.kind.get())
+
+    def _changed(self, label):
+        kind = LABEL_TO_KIND[label]
+        hub = kind in brands.HUB_KINDS
+        self.ip.configure(state="normal")
+        if hub:
+            self.ip.delete(0, "end")
+            self.ip.configure(state="disabled", placeholder_text="si collega nel passo successivo")
+        else:
+            self.ip.configure(placeholder_text="IP es. 192.168.1.50")
+
+    def add(self):
+        kind = LABEL_TO_KIND[self.kind.get()]
+        if kind in brands.HUB_KINDS:
+            self.destroy()
+            PairDialog(self.app, kind)
+            return
+        ip = self.ip.get().strip()
+        if not ip:
+            self.msg.configure(text="Scrivi l'IP della luce (lo trovi nell'app del produttore).", text_color=MAGENTA)
+            return
+        if self.app.add_device(DeviceConfig(kind=kind, ip=ip, name=f"{brands.KIND_LABELS[kind]} {ip}")):
+            self.app.devices_changed()
+        self.destroy()
+
+
+PAIR_HELP = {
+    "hue": "Inserisci l'IP del Bridge Hue (app Hue → Impostazioni → Bridge Hue → ⓘ).\n"
+           "Premi «Collega», poi entro 30 secondi premi il pulsante rotondo al centro del Bridge.",
+    "dirigera": "Inserisci l'IP dell'hub IKEA DIRIGERA.\n"
+                "Premi «Collega», poi entro 60 secondi premi il pulsante d'azione sotto all'hub.",
+    "nanoleaf": "Inserisci l'IP del Nanoleaf. Tieni premuto il tasto di accensione 5–7 secondi (i LED "
+                "lampeggiano), poi premi subito «Collega».",
+    "ha": "Indirizzo di Home Assistant (es. http://homeassistant.local:8123) e un token "
+          "(profilo → Sicurezza → Token di accesso a lungo termine). Così usi qualsiasi luce di Home Assistant.",
+    "asus": "Scheda madre, scheda video e ARGB tramite il kit ASUS Aura di Armoury Crate. "
+            "Se Armoury Crate non condivide le luci, usa «PC · OpenRGB».",
+    "razer": "Periferiche Razer tramite Razer Chroma: serve Synapse aperto con «Chroma Apps» attivo.",
+    "logitech": "Periferiche Logitech G: serve G HUB aperto.",
+    "corsair": "RAM e periferiche Corsair: serve iCUE aperto con «Abilita SDK» attivo. Usa una sola strada "
+               "per la RAM (iCUE oppure Armoury Crate).",
+    "openrgb": "OpenRGB aperto (una sola volta) con il server SDK avviato. Scegli il dispositivo intero oppure "
+               "le singole zone (es. le prese ARGB della scheda madre): non entrambi.",
+}
+
+
+class PairDialog(Dialog):
+    def __init__(self, app: "App", kind: str, ip: str = ""):
+        super().__init__(app, f"Collega {brands.KIND_LABELS[kind]}", "600x620")
+        self.kind = kind
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(5, weight=1)
+        self.token = ""
+        self.found = []
+        self.checks = []
+        ctk.CTkLabel(self, text=brands.KIND_LABELS[kind].upper(), text_color=CYAN,
+                     font=font(15, "bold", mono=True)).grid(row=0, column=0, sticky="w", padx=18, pady=(16, 4))
+        hint(self, PAIR_HELP[kind], wrap=550).grid(row=1, column=0, sticky="ew", padx=18)
+        form = ctk.CTkFrame(self, fg_color="transparent")
+        form.grid(row=2, column=0, sticky="ew", padx=18, pady=(10, 0))
+        form.columnconfigure(1, weight=1)
+        self.addr = self.tok = None
+        if kind == "ha":
+            ctk.CTkLabel(form, text="Indirizzo", text_color=TEXT).grid(row=0, column=0, sticky="w")
+            self.addr = ctk.CTkEntry(form, placeholder_text="http://homeassistant.local:8123", fg_color=PANEL,
+                                     border_color=LINE)
+            self.addr.grid(row=0, column=1, sticky="ew", padx=8, pady=3)
+            ctk.CTkLabel(form, text="Token", text_color=TEXT).grid(row=1, column=0, sticky="w")
+            self.tok = ctk.CTkEntry(form, show="•", fg_color=PANEL, border_color=LINE)
+            self.tok.grid(row=1, column=1, sticky="ew", padx=8, pady=3)
+        elif kind not in brands.PC_KINDS:
+            ctk.CTkLabel(form, text="IP", text_color=TEXT).grid(row=0, column=0, sticky="w")
+            self.addr = ctk.CTkEntry(form, placeholder_text="127.0.0.1" if kind == "openrgb" else "192.168.1.x",
+                                     fg_color=PANEL, border_color=LINE)
+            self.addr.grid(row=0, column=1, sticky="ew", padx=8, pady=3)
+            default = ip or ("127.0.0.1" if kind == "openrgb" else "")
+            if default:
+                self.addr.insert(0, default)
+        self.go = neon_button(self, "COLLEGA", self.connect, CYAN, 140, 34)
+        self.go.grid(row=3, column=0, pady=10)
+        self.msg = ctk.CTkLabel(self, text="", wraplength=540, justify="left", text_color=TEXT, font=font(12))
+        self.msg.grid(row=4, column=0, sticky="w", padx=18)
+        self.list = ctk.CTkScrollableFrame(self, fg_color=PANEL, corner_radius=8)
+        self.list.grid(row=5, column=0, sticky="nsew", padx=18, pady=6)
+        self.add_btn = neon_button(self, "AGGIUNGI SELEZIONATE", self.add, GREEN, 210, 36, filled=True,
+                                   state="disabled")
+        self.add_btn.grid(row=6, column=0, pady=(4, 16))
+
+    def say(self, text):
+        self.after(0, lambda: self.msg.configure(text=text))
+
+    def connect(self):
+        self.go.configure(state="disabled")
+        addr = self.addr.get().strip() if self.addr is not None else "local"
+        tok = self.tok.get().strip() if self.tok is not None else ""
+        threading.Thread(target=self._connect, args=(addr, tok), daemon=True).start()
+
+    def _wait(self, fn, seconds, text):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.say(f"{text}  ({int(end - time.monotonic())} s)")
+            try:
+                res = fn()
+            except Exception:  # noqa: BLE001
+                res = None
+            if res:
+                return res
+            time.sleep(2)
+        return None
+
+    def _connect(self, addr, tok):
+        k = self.kind
+        try:
+            if not addr:
+                raise ValueError("inserisci l'indirizzo")
+            token = tok or self.app.known_token(k, addr)
+            if not token and k == "hue":
+                token = self._wait(lambda: brands.hue_pair(addr), 35, "Premi ora il pulsante sul Bridge Hue…")
+            elif not token and k == "nanoleaf":
+                token = self._wait(lambda: brands.nanoleaf_pair(addr), 35, "In attesa del Nanoleaf…")
+            elif not token and k == "dirigera":
+                code, ver = brands.dirigera_start_pair(addr)
+                token = self._wait(lambda: brands.dirigera_finish_pair(addr, code, ver), 60,
+                                   "Premi ora il pulsante d'azione sotto l'hub DIRIGERA…")
+            if k != "openrgb" and k not in brands.PC_KINDS and not token:
+                raise ValueError("abbinamento non riuscito (pulsante non premuto in tempo?)")
+            self.token = token or ""
+            lights = brands.list_hub_lights(k, addr, self.token, addr if k == "ha" else "")
+        except Exception as e:  # noqa: BLE001
+            self.say(f"Errore: {e}")
+            self.after(0, lambda: self.go.configure(state="normal"))
+            return
+        self.found = [(addr, l) for l in lights]
+        self.after(0, self._show)
+
+    def _show(self):
+        for w in self.list.winfo_children():
+            w.destroy()
+        self.checks = []
+        for _, l in self.found:
+            label = l["name"] + ("" if l.get("color", True) or self.kind == "openrgb" else "  (solo bianco)")
+            cb = ctk.CTkCheckBox(self.list, text=label, text_color=TEXT, font=font(12), fg_color=CYAN,
+                                 hover_color=dim(CYAN, 0.5), border_color=LINE, checkmark_color=BG)
+            if l.get("color", True):
+                cb.select()
+            cb.pack(anchor="w", pady=3, padx=6)
+            self.checks.append(cb)
+        self.msg.configure(text=f"Collegato. Trovate {len(self.found)} luci: scegli quali usare." if self.found
+                           else "Collegato, ma non ho trovato luci.")
+        self.add_btn.configure(state="normal" if self.found else "disabled")
+
+    def add(self):
+        n = 0
+        for cb, (addr, l) in zip(self.checks, self.found):
+            if not cb.get():
+                continue
+            d = DeviceConfig(kind=self.kind, ip="" if self.kind == "ha" else addr, name=l["name"].strip(" └"),
+                             token=self.token, light_id=str(l["light_id"]), url=addr if self.kind == "ha" else "")
+            n += self.app.add_device(d)
+        self.app.devices_changed()
+        self.app.set_status(f"Aggiunte {n} luci.")
+        self.destroy()
+
+
+class DetailDialog(Dialog):
+    """Menu completo di una luce (si apre cliccando la scheda compatta)."""
+
+    def __init__(self, app, dev):
+        if getattr(app, "detail", None) is not None:
+            try:
+                app.detail.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        super().__init__(app, dev.name or dev.ip, "640x720")
+        app.detail = self
+        self.dev = dev
+        body = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE,
+                                      scrollbar_button_hover_color=CYAN)
+        body.pack(fill="both", expand=True, padx=10, pady=10)
+        body.columnconfigure(0, weight=1)
+        pick = ctk.CTkFrame(body, fg_color=CARD, corner_radius=10, border_width=1, border_color=LINE)
+        pick.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        head = ctk.CTkFrame(pick, fg_color="transparent")
+        head.pack(fill="x", padx=12, pady=(10, 4))
+        ctk.CTkLabel(head, text="ICONA", text_color=MUTED, font=font(11, "bold", mono=True)).pack(side="left")
+        self.icon_name = ctk.CTkLabel(head, text="", text_color=CYAN, font=font(11, mono=True))
+        self.icon_name.pack(side="left", padx=10)
+        grid = ctk.CTkFrame(pick, fg_color="transparent")
+        grid.pack(padx=8, pady=(0, 10))
+        self.icon_btns = {}
+        for i, key in enumerate(core.ICONS):
+            b = ctk.CTkButton(grid, text="", width=46, height=46, corner_radius=10, border_width=0, border_spacing=0,
+                              hover_color=CARD_HI, command=lambda k=key: self.set_icon(k))
+            b.grid(row=i // 6, column=i % 6, padx=4, pady=4)
+            self.icon_btns[key] = b
+        self.paint_icons()
+        self.card = DeviceCard(body, app, dev)
+        self.card.grid(row=1, column=0, sticky="ew")
+        self.card.toggle_adv()
+        self.protocol("WM_DELETE_WINDOW", self.close)
+
+    def set_icon(self, key):
+        self.dev.icon = key
+        self.app.schedule_save()
+        self.paint_icons()
+
+    def paint_icons(self):
+        cur = core.default_icon(self.dev)
+        for key, b in self.icon_btns.items():
+            sel = key == cur
+            b.configure(image=icon_img(key, BG if sel else CYAN, 28), fg_color=CYAN if sel else PANEL,
+                        hover_color=dim(CYAN, 0.8) if sel else CARD_HI)
+        self.icon_name.configure(text=core.ICONS.get(cur, ""))
+
+    def close(self):
+        self.app.detail = None
+        self.destroy()
+        self.app.rebuild_cards()
+
+
+class DiagDialog(Dialog):
+    def __init__(self, app):
+        super().__init__(app, "Diagnostica periferiche PC", "680x540")
+        box = ctk.CTkTextbox(self, font=font(12, mono=True), fg_color=PANEL, text_color=GREEN, border_width=1,
+                             border_color=LINE)
+        box.pack(fill="both", expand=True, padx=14, pady=(14, 6))
+        box.insert("end", "> controllo in corso…\n")
+
+        def copy():
+            app.clipboard_clear()
+            app.clipboard_append(box.get("1.0", "end"))
+            app.set_status("Diagnostica copiata negli appunti.")
+        neon_button(self, "COPIA TESTO", copy, CYAN, 140, 32).pack(pady=(0, 14))
+
+        def run():
+            import pcsdk
+            try:
+                txt = pcsdk.diagnostics()
+            except Exception as e:  # noqa: BLE001
+                txt = f"Errore diagnostica: {e}"
+            app.after(0, lambda: (box.delete("1.0", "end"), box.insert("end", txt)))
+        threading.Thread(target=run, daemon=True).start()
+
+
+# ============================================================================ finestra principale
+
+class App(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+        self.title(APP_NAME)
+        try:
+            self.iconbitmap(core.resource_path("openambient.ico"))
+        except Exception:  # noqa: BLE001
+            pass
+        self.geometry("900x960")
+        self.minsize(780, 680)
+        self.configure(fg_color=BG)
+        self.cfg = core.load_config()
+        if self.cfg.profile not in core.profile_names(self.cfg):
+            self.cfg.profile = core.DEFAULT_PROFILE
+        self.engine = core.SyncEngine(self.cfg)
+        self._save_job = None
+        self.cards: list[DeviceCard] = []
+        self.empty = None
+        self.prof_btns = {}
+
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(4, weight=1)
+
+        # --- intestazione
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 6))
+        head.columnconfigure(1, weight=1)
+        title = ctk.CTkFrame(head, fg_color="transparent")
+        title.grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(title, text="OPEN", text_color=MAGENTA, font=font(26, "bold", mono=True)).pack(side="left")
+        ctk.CTkLabel(title, text="AMBIENT", text_color=CYAN, font=font(26, "bold", mono=True)).pack(side="left")
+        ctk.CTkLabel(title, text=f"  v{APP_VERSION}", text_color=MUTED, font=font(11, mono=True)).pack(
+            side="left", pady=(10, 0))
+        self.btn = neon_button(head, "▶  AVVIA", self.toggle, GREEN, 130, 40, filled=True)
+        self.btn.grid(row=0, column=2)
+        self.status = ctk.CTkLabel(head, text="> pronto", text_color=MUTED, font=font(11, mono=True),
+                                   wraplength=760, justify="left", anchor="w")
+        self.status.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+
+        # --- profili: un clic = impostazioni ideali + avvio
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.grid(row=1, column=0, pady=(10, 0))
+        self.prof_labels = {}
+        for i, (name, p) in enumerate(core.BUILTIN_PROFILES.items()):
+            col = PROFILE_COLORS.get(name, CYAN)
+            cell = ctk.CTkFrame(bar, fg_color="transparent")
+            cell.grid(row=0, column=i, padx=22)
+            b = CircleButton(cell, p["icon"], lambda n=name: self.activate_profile(n), col, 58, 22)
+            b.pack()
+            lbl = ctk.CTkLabel(cell, text=name.upper(), text_color=dim(col, 0.8), font=font(11, "bold", mono=True))
+            lbl.pack(pady=(6, 0))
+            self.prof_btns[name] = b
+            self.prof_labels[name] = lbl
+        self.prof_desc = hint(self, "")
+        self.prof_desc.configure(anchor="center", justify="center")
+        self.prof_desc.grid(row=2, column=0, pady=(8, 0))
+
+        # --- schede
+        self.tabs = ctk.CTkTabview(self, fg_color=PANEL, corner_radius=10, border_width=1, border_color=LINE,
+                                   segmented_button_fg_color=BG, segmented_button_selected_color=dim(CYAN, 0.35),
+                                   segmented_button_selected_hover_color=dim(CYAN, 0.5),
+                                   segmented_button_unselected_color=BG,
+                                   segmented_button_unselected_hover_color=CARD_HI, text_color=TEXT)
+        self.tabs.grid(row=4, column=0, sticky="nsew", padx=16, pady=(8, 4))
+        for t in ("Luci", "Schermo", "Lavoro e Relax", "Profili"):
+            self.tabs.add(t)
+        self.build_lights_tab()
+        self.build_settings_tabs()
+
+        # --- firma
+        foot = ctk.CTkFrame(self, fg_color="transparent")
+        foot.grid(row=5, column=0, sticky="ew", padx=20, pady=(2, 10))
+        ctk.CTkLabel(foot, text="◢◤", text_color=MAGENTA, font=font(11, mono=True)).pack(side="left")
+        ctk.CTkLabel(foot, text=f"  {APP_NAME}  ·  un progetto di ", text_color=MUTED,
+                     font=font(11, mono=True)).pack(side="left")
+        ctk.CTkLabel(foot, text=AUTHOR, text_color=CYAN, font=font(11, "bold", mono=True)).pack(side="left")
+        ctk.CTkLabel(foot, text="◥◣", text_color=MAGENTA, font=font(11, mono=True)).pack(side="right")
+
+        self.refresh_profiles()
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.after(150, self.tick)
+
+    # ---------------------------------------------------------------- schede
+    def build_lights_tab(self):
+        tab = self.tabs.tab("Luci")
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(1, weight=1)
+        bar = ctk.CTkFrame(tab, fg_color="transparent")
+        bar.grid(row=0, column=0, sticky="ew", pady=(4, 8))
+
+        def icon(text, cmd, col):
+            return CircleButton(bar, text, cmd, col, 42, 18)
+        icon("🔍", self.scan, CYAN).pack(side="left", padx=(4, 8))
+        icon("+", lambda: AddDialog(self), MAGENTA).pack(side="left", padx=4)
+        ghost_button(bar, "Diagnostica PC", lambda: DiagDialog(self), 120, 32).pack(side="right", padx=4)
+        self.list = ctk.CTkScrollableFrame(tab, fg_color="transparent", corner_radius=0,
+                                           scrollbar_button_color=LINE, scrollbar_button_hover_color=CYAN)
+        self.list.grid(row=1, column=0, sticky="nsew")
+        for c in range(3):
+            self.list.columnconfigure(c, weight=1, uniform="cards")
+        self.detail = None
+        self.rebuild_cards()
+
+    def build_settings_tabs(self):
+        c = self.cfg
+
+        def clear(t):
+            tab = self.tabs.tab(t)
+            for w in tab.winfo_children():
+                w.destroy()
+            tab.columnconfigure(0, weight=1)
+            return tab
+
+        # Schermo
+        tab = clear("Schermo")
+        items = [
+            ("Intensità generale", 0, 100, c.master, lambda v: self._gset("master", int(v)), 100, "{:.0f}", CYAN,
+             "Alza o abbassa tutte le luci insieme (vale anche per Musica, Lavoro e Relax)."),
+            ("Saturazione", 0.5, 2.0, c.saturation, lambda v: self._gset("saturation", float(v)), 15, "{:.1f}",
+             VIOLET, "1.0 = colori come sullo schermo. Più alto = più vivi."),
+            ("Correzione colore LED", 1.0, 2.8, c.gamma, lambda v: self._gset("gamma", float(v)), 18, "{:.1f}",
+             MAGENTA, "Luci troppo chiare/slavate → alza; troppo cupe → abbassa."),
+            ("Soglia nero", 0, 60, c.black_threshold, lambda v: self._gset("black_threshold", int(v)), 60,
+             "{:.0f}", MUTED, "Sotto questa luminosità lo schermo è considerato nero."),
+            ("FPS cattura", 5, 60, c.fps, lambda v: self._gset("fps", int(v)), 55, "{:.0f}", MUTED,
+             "Quante volte al secondo viene letto lo schermo."),
+        ]
+        for i, (label, a, b, val, cb, steps, fmt, col, h) in enumerate(items):
+            Slider(tab, label, a, b, val, cb, steps, fmt, col, h).grid(row=i, column=0, sticky="ew", padx=10,
+                                                                        pady=(10 if i == 0 else 4, 0))
+        prow = ctk.CTkFrame(tab, fg_color="transparent")
+        prow.grid(row=len(items) + 1, column=0, sticky="w", padx=10, pady=(14, 0))
+        ctk.CTkLabel(prow, text="Prestazioni", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
+        seg = ctk.CTkSegmentedButton(prow, values=list(core.PERF), command=lambda v: self._gset("perf", v),
+                                     selected_color=dim(CYAN, 0.45), selected_hover_color=dim(CYAN, 0.6),
+                                     unselected_color=PANEL, unselected_hover_color=CARD_HI, fg_color=PANEL,
+                                     text_color=TEXT, font=font(12))
+        seg.set(c.perf if c.perf in core.PERF else "Bilanciata")
+        seg.pack(side="left", padx=8)
+        hint(tab, "Leggera: per PC poco potenti o portatili (max 15 aggiornamenti/s). Bilanciata: consigliata. "
+                  "Massima: reazione più rapida, usa più CPU. In tutti i casi, quando lo schermo è fermo l'app "
+                  "rallenta da sola.", 10).grid(row=len(items) + 2, column=0, sticky="w", padx=12)
+        mrow = ctk.CTkFrame(tab, fg_color="transparent")
+        mrow.grid(row=len(items), column=0, sticky="w", padx=10, pady=(12, 0))
+        ctk.CTkLabel(mrow, text="Monitor", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
+        mons = self._monitor_list()
+        mon = option(mrow, mons, lambda lbl: self._gset("monitor", int(lbl.split()[1])), 260)
+        idx = c.monitor - 1
+        mon.set(mons[idx] if 0 <= idx < len(mons) else mons[0])
+        mon.pack(side="left", padx=8)
+
+        self.sync_music_tab()
+
+        # Lavoro e Relax
+        tab = clear("Lavoro e Relax")
+        hint(tab, "💼 Lavoro e 🌙 Relax fermano gli effetti e accendono una luce fissa. "
+                  "2700 K = calda · 4000 K = neutra · 6500 K = fredda.", 12).grid(
+            row=0, column=0, sticky="w", padx=12, pady=(10, 6))
+        Slider(tab, "Lavoro · tonalità (K)", 2200, 6500, c.work_temp,
+               lambda v: self._static_set("work_temp", int(v), "Lavoro"), 43, color=YELLOW).grid(
+            row=1, column=0, sticky="ew", padx=10, pady=4)
+        Slider(tab, "Lavoro · intensità", 10, 100, c.work_bri,
+               lambda v: self._static_set("work_bri", int(v), "Lavoro"), 90, color=YELLOW).grid(
+            row=2, column=0, sticky="ew", padx=10, pady=4)
+        Slider(tab, "Relax · tonalità (K)", 2200, 6500, c.relax_temp,
+               lambda v: self._static_set("relax_temp", int(v), "Relax"), 43, color=AMBER).grid(
+            row=3, column=0, sticky="ew", padx=10, pady=(14, 4))
+        Slider(tab, "Relax · intensità", 5, 100, c.relax_bri,
+               lambda v: self._static_set("relax_bri", int(v), "Relax"), 95, color=AMBER).grid(
+            row=4, column=0, sticky="ew", padx=10, pady=4)
+        row = ctk.CTkFrame(tab, fg_color="transparent")
+        row.grid(row=5, column=0, sticky="w", padx=10, pady=(12, 0))
+        ctk.CTkLabel(row, text="Barre Govee", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
+        gm = option(row, ["bianche", "spente"], lambda v: self._gset("work_govee", v), 120, YELLOW)
+        gm.set(c.work_govee)
+        gm.pack(side="left", padx=8)
+
+        # Profili personali
+        tab = clear("Profili")
+        hint(tab, "Regola le luci come ti piace, poi salvale come profilo personale. "
+                  "I profili pronti (Cinema, Gaming…) restano sempre disponibili in alto.", 12).grid(
+            row=0, column=0, sticky="w", padx=12, pady=(10, 10))
+        r = ctk.CTkFrame(tab, fg_color="transparent")
+        r.grid(row=1, column=0, sticky="w", padx=10)
+        self.custom_menu = option(r, ["—"], self.activate_profile, 200, MAGENTA)
+        self.custom_menu.pack(side="left", padx=(0, 8))
+        neon_button(r, "SALVA ATTUALE", self.save_profile, MAGENTA, 150).pack(side="left", padx=4)
+        ghost_button(r, "Elimina", self.delete_profile, 90, 34).pack(side="left", padx=4)
+        if self.prof_btns:
+            self.refresh_profiles()
+
+    def sync_music_tab(self):
+        """La scheda Musica serve solo con il profilo Musica: compare e sparisce da sola."""
+        has = "Musica" in self.tabs._name_list
+        want = self.cfg.mode == "musica"
+        if want and not has:
+            self.tabs.insert(1, "Musica")
+            self.build_music_tab()
+            self.tabs.set("Musica")
+        elif want and has:
+            self.build_music_tab()
+        elif not want and has:
+            if self.tabs.get() == "Musica":
+                self.tabs.set("Luci")
+            self.tabs.delete("Musica")
+
+    def build_music_tab(self):
+        c = self.cfg
+        tab = self.tabs.tab("Musica")
+        for w in tab.winfo_children():
+            w.destroy()
+        tab.columnconfigure(0, weight=1)
+        hint(tab, "Le luci seguono l'audio che esce dal PC (Spotify, YouTube, giochi): pulsano sui bassi e cambiano "
+                  "colore a ritmo. Non serve il microfono.", 12).grid(row=0, column=0, sticky="w", padx=12, pady=(10, 8))
+        ctk.CTkLabel(tab, text="COLORI", text_color=MUTED, font=font(11, "bold", mono=True)).grid(
+            row=1, column=0, sticky="w", padx=12)
+        pals = ctk.CTkFrame(tab, fg_color="transparent")
+        pals.grid(row=2, column=0, sticky="w", padx=8, pady=(4, 10))
+        for i, (name, pal) in enumerate(core.MUSIC_PALETTES.items()):
+            sel = name == c.music_palette
+            box = ctk.CTkFrame(pals, fg_color=dim(VIOLET, 0.3) if sel else CARD, corner_radius=10,
+                               border_width=2 if sel else 1, border_color=VIOLET if sel else LINE)
+            box.grid(row=0, column=i, padx=5)
+            lbl = ctk.CTkLabel(box, text=name.upper(), text_color=TEXT if sel else MUTED, font=font(11, "bold", mono=True))
+            lbl.pack(padx=14, pady=(8, 4))
+            dots = ctk.CTkFrame(box, fg_color="transparent")
+            dots.pack(pady=(0, 10))
+            colors = pal or [(255, 0, 0), (255, 200, 0), (0, 255, 80), (0, 160, 255), (190, 0, 255)]
+            for col in colors:
+                ctk.CTkFrame(dots, width=12, height=12, corner_radius=6, fg_color=hexcolor(col)).pack(side="left", padx=2)
+            for w in (box, lbl, dots, *dots.winfo_children()):
+                w.bind("<Button-1>", lambda e, n=name: self._set_palette(n))
+                w.configure(cursor="hand2")
+        Slider(tab, "Sensibilità", 0.3, 3.0, c.music_sens, lambda v: self._gset("music_sens", float(v)), 27,
+               "{:.1f}", VIOLET, "Più alta = reagisce anche a volume basso e a più colpi.").grid(
+            row=3, column=0, sticky="ew", padx=10, pady=4)
+        Slider(tab, "Velocità colori", 0.2, 4.0, c.music_speed, lambda v: self._gset("music_speed", float(v)), 38,
+               "{:.1f}", MAGENTA).grid(row=4, column=0, sticky="ew", padx=10, pady=4)
+        neon_switch(tab, "Lampo sui bassi", c.music_beat, lambda v: self._gset("music_beat", v), VIOLET).grid(
+            row=5, column=0, sticky="w", padx=10, pady=(10, 0))
+
+    def _set_palette(self, name):
+        self._gset("music_palette", name)
+        self.build_music_tab()
+
+    # ---------------------------------------------------------------- helpers
+    def _monitor_list(self):
+        try:
+            import mss
+            with mss.mss() as s:
+                return [f"Monitor {i}  ({m['width']}×{m['height']})" for i, m in enumerate(s.monitors) if i > 0]
+        except Exception:  # noqa: BLE001
+            return ["Monitor 1"]
+
+    def set_status(self, text):
+        self.status.configure(text=f"> {text}")
+
+    def _gset(self, key, value):
+        setattr(self.cfg, key, value)
+        self.schedule_save()
+
+    def _static_set(self, key, value, profile):
+        setattr(self.cfg, key, value)
+        self.schedule_save()
+        if self.cfg.profile == profile:
+            core.apply_profile(self.cfg, profile)
+            job = getattr(self, "_static_job", None)
+            if job:
+                self.after_cancel(job)
+            self._static_job = self.after(400, lambda: threading.Thread(
+                target=core.static_light, args=(self.cfg,), daemon=True).start())
+
+    def schedule_save(self):
+        if self._save_job:
+            self.after_cancel(self._save_job)
+        self._save_job = self.after(600, lambda: core.save_config(self.cfg))
+
+    def rebuild_cards(self):
+        for c in self.cards:
+            c.destroy()
+        self.cards = []
+        if self.empty:
+            self.empty.destroy()
+            self.empty = None
+        if not self.cfg.devices:
+            self.empty = ctk.CTkLabel(self.list, text="Nessuna luce.\nPremi 🔍 per cercarle o + per aggiungerne una.",
+                                      text_color=MUTED, font=font(13, mono=True))
+            self.empty.grid(row=0, column=0, columnspan=3, pady=40)
+            return
+        for i, d in enumerate(self.cfg.devices):
+            card = MiniCard(self.list, self, d)
+            card.grid(row=i // 3, column=i % 3, sticky="ew", pady=7, padx=7)
+            self.cards.append(card)
+
+    def known_token(self, kind, addr):
+        for d in self.cfg.devices:
+            if d.kind == kind and (d.ip == addr or d.url == addr) and d.token:
+                return d.token
+        return ""
+
+    def add_device(self, d: DeviceConfig) -> bool:
+        if any(x.uid == d.uid for x in self.cfg.devices):
+            return False
+        for k, v in core.kind_settings(self.cfg.profile, d.kind).items():
+            setattr(d, k, v)
+        self.cfg.devices.append(d)
+        return True
+
+    def devices_changed(self):
+        self.rebuild_cards()
+        core.save_config(self.cfg)
+        if self.engine.running:
+            self.restart_engine()
+
+    # ---------------------------------------------------------------- profili
+    def refresh_profiles(self):
+        for name, b in self.prof_btns.items():
+            col = PROFILE_COLORS.get(name, CYAN)
+            active = name == self.cfg.profile
+            b.set_active(active)
+            self.prof_labels[name].configure(text_color=col if active else dim(col, 0.6))
+        customs = core.custom_profile_names(self.cfg)
+        if hasattr(self, "custom_menu"):
+            self.custom_menu.configure(values=customs or ["—"])
+            self.custom_menu.set(self.cfg.profile if self.cfg.profile in customs else "—")
+        p = core.BUILTIN_PROFILES.get(self.cfg.profile)
+        self.prof_desc.configure(text=p["desc"] if p else f"Profilo personale «{self.cfg.profile}».")
+        if hasattr(self, "tabs"):
+            self.sync_music_tab()
+
+    def activate_profile(self, name):
+        if name == "—":
+            return
+        seg_before = [d.segment_mode for d in self.cfg.devices]
+        core.apply_profile(self.cfg, name)
+        self.refresh_profiles()
+        self.rebuild_cards()
+        self.build_settings_tabs()
+        core.save_config(self.cfg)
+        if self.cfg.mode == "statico":
+            self.stop_engine()
+            threading.Thread(target=core.static_light, args=(self.cfg,), daemon=True).start()
+            self.set_status(f"{name}: luce fissa {self.cfg.static_temp} K al {self.cfg.static_bri}%.")
+        elif self.engine.running:
+            self.restart_engine()
+        else:
+            self.start_engine()
+        del seg_before
+
+    def save_profile(self):
+        name = ctk.CTkInputDialog(text="Nome del profilo:", title="Salva profilo").get_input()
+        if not name or not name.strip():
+            return
+        name = name.strip()
+        if name in core.BUILTIN_PROFILES or name == "—":
+            self.set_status("Questo nome è già usato da un profilo pronto: scegline un altro.")
+            return
+        self.cfg.profiles[name] = core.snapshot_profile(self.cfg)
+        self.cfg.profile = name
+        core.save_config(self.cfg)
+        self.refresh_profiles()
+        self.set_status(f"Profilo «{name}» salvato.")
+
+    def delete_profile(self):
+        name = self.custom_menu.get()
+        if name not in self.cfg.profiles:
+            self.set_status("Scegli prima un tuo profilo dal menu.")
+            return
+        self.cfg.profiles.pop(name, None)
+        if self.cfg.profile == name:
+            self.cfg.profile = core.DEFAULT_PROFILE
+        core.save_config(self.cfg)
+        self.refresh_profiles()
+        self.set_status(f"Profilo «{name}» eliminato.")
+
+    # ---------------------------------------------------------------- azioni
+    def remove_device(self, dev):
+        if self.detail is not None and self.detail.dev is dev:
+            self.detail.destroy()
+            self.detail = None
+        self.cfg.devices.remove(dev)
+        self.devices_changed()
+
+    def scan(self):
+        self.set_status("Ricerca luci in corso (circa 10 secondi)…")
+
+        def work():
+            err, hubs, found, local = None, [], [], []
+            try:
+                res, local = core.discover_wiz()
+                gov, err = core.discover_govee()
+                found = res + gov + brands.discover_direct(local)
+                hubs = brands.discover_hubs(local)
+                try:
+                    import pcsdk
+                    names = {"asus": "ASUS Aura", "razer": "Razer Chroma", "logitech": "Logitech G",
+                             "corsair": "Corsair iCUE"}
+                    for k in pcsdk.detect():
+                        if not any(d.kind == k for d in self.cfg.devices):
+                            hubs.append({"kind": k, "ip": "", "name": names[k]})
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    with socket.create_connection(("127.0.0.1", 6742), timeout=0.3):
+                        if not any(d.kind == "openrgb" for d in self.cfg.devices):
+                            hubs.append({"kind": "openrgb", "ip": "127.0.0.1", "name": "OpenRGB"})
+                except OSError:
+                    pass
+            except Exception as e:  # noqa: BLE001
+                err = f"Errore ricerca: {e}"
+            self.after(0, lambda: self._scan_done(found, hubs, err, local))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _scan_done(self, found, hubs, err, local=()):
+        added = 0
+        for f in found:
+            added += self.add_device(DeviceConfig(kind=f["kind"], ip=f["ip"], name=f.get("name", ""),
+                                                  light_id=f.get("light_id", "")))
+        nets = ", ".join(ip.rsplit(".", 1)[0] + ".x" for ip in local) or "nessuna rete"
+        msg = f"Trovate {len(found)} luci ({added} nuove) · reti: {nets}"
+        new_hubs = [h for h in hubs if h["kind"] in brands.PC_KINDS or h["kind"] == "openrgb"
+                    or not self.known_token(h["kind"], h["ip"])]
+        if new_hubs:
+            msg += " · da collegare con «AGGIUNGI»: " + ", ".join(
+                h["name"] + (f" ({h['ip']})" if h["ip"] else "") for h in new_hubs)
+        if err:
+            msg += " · " + err
+        elif not found and not hubs:
+            msg += " · nessuna risposta: controlla firewall (rete Privata) e le opzioni LAN nelle app."
+        self.set_status(msg)
+        if added:
+            self.devices_changed()
+
+    def start_engine(self):
+        self.engine = core.SyncEngine(self.cfg)
+        self.engine.start()
+        self.btn.configure(text="■  FERMA", fg_color=MAGENTA, border_color=MAGENTA, hover_color=dim(MAGENTA, 0.75))
+
+    def stop_engine(self):
+        self.engine.stop()
+        self.btn.configure(text="▶  AVVIA", fg_color=GREEN, border_color=GREEN, hover_color=dim(GREEN, 0.75))
+
+    def toggle(self):
+        if self.engine.running:
+            self.stop_engine()
+            self.set_status("fermo")
+        elif self.cfg.mode == "statico":
+            threading.Thread(target=core.static_light, args=(self.cfg,), daemon=True).start()
+            self.set_status(f"luce fissa {self.cfg.static_temp} K al {self.cfg.static_bri}%.")
+        else:
+            self.start_engine()
+
+    def restart_engine(self):
+        self.engine.stop()
+        self.start_engine()
+
+    def tick(self):
+        if self.engine.running:
+            what = "musica" if self.cfg.mode == "musica" else "schermo"
+            failed = getattr(self.engine, "failed", [])
+            saving = " · risparmio (schermo fermo)" if getattr(self.engine, "idle", False) and what == "schermo" else ""
+            self.set_status(f"{self.cfg.profile.lower()} · sync {what} · {self.engine.measured_fps:.0f} agg/s{saving}"
+                            + (f" · ⚠ non raggiungibili: {'; '.join(failed)}" if failed else ""))
+            for card in self.cards:
+                p = self.engine.preview.get(id(card.dev))
+                if p:
+                    card.update_preview(*p)
+            if self.detail is not None:
+                p = self.engine.preview.get(id(self.detail.dev))
+                if p:
+                    try:
+                        self.detail.card.update_preview(*p)
+                    except Exception:  # noqa: BLE001
+                        self.detail = None
+        elif self.btn.cget("text").startswith("■"):
+            self.stop_engine()
+            self.set_status(self.engine.status)
+        self.after(100, self.tick)
+
+    def on_close(self):
+        self.engine.stop()
+        core.save_config(self.cfg)
+        self.destroy()
+
+
+if __name__ == "__main__":
+    App().mainloop()
