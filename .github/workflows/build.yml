@@ -1,5 +1,5 @@
-# Crea automaticamente la versione portable per Windows.
-# - a ogni Release pubblicata (o tag vX.Y) allega OpenAmbient-portable.zip alla Release
+# Crea automaticamente la versione portable per Windows e l'app per macOS (Apple Silicon).
+# - a ogni Release pubblicata (o tag vX.Y) allega OpenAmbient-portable.zip e OpenAmbient-macOS.zip
 # - si può anche avviare a mano da Actions → Build portable → Run workflow
 name: Build portable
 
@@ -28,9 +28,9 @@ jobs:
       - name: Build
         run: >
           pyinstaller --noconfirm --clean --windowed --name OpenAmbient --icon openambient.ico
-          --add-data "openambient.ico;." --add-data "icons;icons" --collect-all customtkinter --collect-all openrgb --collect-all cuesdk
+          --add-data "openambient.ico;." --add-data "openambient.png;." --add-data "icons;icons" --collect-all customtkinter --collect-all openrgb --collect-all cuesdk
           --collect-all pyaudiowpatch --hidden-import win32com.client --hidden-import pythoncom
-          --hidden-import win32crypt app.py
+          --hidden-import win32crypt --hidden-import winreg app.py
       - name: Pacchetto portable
         shell: pwsh
         run: |
@@ -53,3 +53,47 @@ jobs:
           files: |
             OpenAmbient-portable.zip
             OpenAmbient-portable.zip.sha256
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Dipendenze
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --clean --windowed --name OpenAmbient --icon openambient.icns
+          --osx-bundle-identifier ch.zoranpavlovic.openambient
+          --add-data "openambient.png:." --add-data "openambient.ico:." --add-data "icons:icons"
+          --collect-all customtkinter --collect-all openrgb --collect-all cuesdk --collect-all sounddevice
+          --hidden-import keyring.backends.macOS app.py
+      - name: Permessi (schermo, microfono) e firma locale
+        run: |
+          PL=dist/OpenAmbient.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'OpenAmbient listens to music to make your lights react (Music profile).'" $PL
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'OpenAmbient controls the smart lights on your local network.'" $PL
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType string public.app-category.utilities" $PL
+          codesign --force --deep --sign - dist/OpenAmbient.app
+      - name: Pacchetto
+        run: |
+          cp LICENSE dist/LICENSE.txt
+          cd dist && ditto -c -k --keepParent OpenAmbient.app ../OpenAmbient-macOS.zip && cd ..
+          shasum -a 256 OpenAmbient-macOS.zip | cut -d' ' -f1 > OpenAmbient-macOS.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenAmbient-macOS
+          path: |
+            OpenAmbient-macOS.zip
+            OpenAmbient-macOS.zip.sha256
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            OpenAmbient-macOS.zip
+            OpenAmbient-macOS.zip.sha256
