@@ -57,10 +57,12 @@ When the image is still (desktop, paused game) the app slows down by itself to s
   for the snappiest effect use "fast" lights (Govee, WLED, LIFX, PC RGB).
 
 ## Supported lights
+**Bluetooth:** Lotus Lantern / ELK-BLEDOM LED strips (apps Lotus Lantern, LotusLamp X, duoCo Strip).
 **Network:** WiZ · Govee (LAN) · Philips Hue (Bridge) · IKEA DIRIGERA · Nanoleaf · WLED · LIFX · Yeelight ·
 Home Assistant (for Tapo, Matter, Shelly, Zigbee…).
 **PC devices:** Razer Chroma (Synapse) · Logitech G (G HUB) · Corsair iCUE (RAM, fans…) · ASUS Aura
-(Armoury Crate) · OpenRGB (motherboards, graphics cards, ARGB fans, Strimer…).
+(Armoury Crate) · OpenRGB (motherboards, graphics cards, ARGB fans, Strimer…) · be quiet! ARGB coolers and fans
+(through the motherboard ARGB header, via OpenRGB).
 
 *Product names are trademarks of their respective owners and are mentioned only to describe compatibility.
 OpenAmbient is not affiliated with or endorsed by any of them.*
@@ -90,6 +92,9 @@ For **PC devices** you need the manufacturer's software (only for the devices yo
 | ASUS Aura (motherboard, GPU) | [Armoury Crate](https://www.asus.com/supportonly/Armoury%20Crate/HelpDesk_Download/) | if OpenAmbient sees nothing, use OpenRGB |
 | Any other PC RGB (motherboards, graphics cards, ARGB fans, Lian Li Strimer…) | [OpenRGB 1.0 or later](https://openrgb.org/releases.html) | *SDK Server → Start Server* (this PC only) |
 
+**Lotus Lantern strips:** the computer needs Bluetooth; close the app on your phone before connecting (the strip
+accepts one connection at a time). Bluetooth is slower than Wi-Fi: up to ~15 color changes per second.
+
 In the network lights' apps, turn on local control: **WiZ** → *Settings → Allow local communication*;
 **Govee Home** → light → *LAN Control*; **Yeelight** → *LAN Control*. Hue, IKEA and Nanoleaf are paired from the
 app (guided setup with the **+** button).
@@ -108,6 +113,17 @@ firewall **only** for OpenAmbient and **only** on *Private* networks; also make 
 *Private* in Windows.
 **If a PC device doesn't show up:** make sure the manufacturer's software is open and the option in the table
 above is on, then press *PC diagnostics*.
+
+## Do I need to open OpenRGB first?
+OpenRGB must be **running with its SDK server on** for the devices it controls, but the order doesn't matter:
+OpenAmbient shows a warning while OpenRGB is closed (with an **Open OpenRGB** button) and the lights connect by
+themselves as soon as it's ready. Turn on *Screen → Also open OpenRGB* to have OpenAmbient start it for you.
+The same goes for iCUE, Synapse and G HUB.
+
+## Only one copy at a time
+If you open OpenAmbient while it's already running (even minimized, or an older version left in the background),
+it asks whether to **show the open one** or **close the others and open**: two copies driving the same lights would
+make them flicker. When started with the computer it simply stays quiet if it's already open.
 
 ## Start with the computer
 *Screen → Start with the computer* opens OpenAmbient minimized at login and resumes the last profile you used.

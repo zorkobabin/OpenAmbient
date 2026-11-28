@@ -10,6 +10,7 @@ import base64
 import colorsys
 import hashlib
 import json
+import os
 import secrets
 import socket
 import ssl
@@ -33,9 +34,15 @@ KIND_LABELS = {
     "asus": "PC · ASUS Aura (scheda madre, GPU, ARGB)", "razer": "PC · Razer Chroma",
     "logitech": "PC · Logitech G", "corsair": "PC · Corsair iCUE (RAM, ventole…)",
     "openrgb": "PC · OpenRGB (tutte le periferiche)",
+    "bequiet": "PC · be quiet! (cooler e ventole ARGB)",
+    "lotus": "Lotus Lantern / ELK-BLEDOM (Bluetooth)",
 }
+# voci del menu che usano un altro sistema: be quiet! non ha un suo programma, i suoi LED ARGB
+# sono collegati alla scheda madre (o a un hub ARGB) e si comandano tramite OpenRGB
+KIND_ALIASES = {"bequiet": "openrgb"}
 PC_KINDS = {"asus", "razer", "logitech", "corsair"}
-HUB_KINDS = {"hue", "dirigera", "nanoleaf", "ha", "openrgb"} | PC_KINDS      # richiedono collegamento
+BLE_KINDS = {"lotus"}                                # strisce Bluetooth: si cercano, niente IP
+HUB_KINDS = {"hue", "dirigera", "nanoleaf", "ha", "openrgb", "bequiet"} | PC_KINDS | BLE_KINDS      # richiedono collegamento
 WINDOWS_ONLY = {"asus", "razer", "logitech"}        # kit dei produttori disponibili solo su Windows
 
 
@@ -860,6 +867,9 @@ def discover_direct(local_ips):
 
 
 def make(cfg):
+    if cfg.kind == "lotus":
+        import bluelights
+        return bluelights.LotusLight(cfg)
     return {"hue": HueLight, "dirigera": DirigeraLight, "nanoleaf": NanoleafLight, "ha": HALight,
             "wled": WLEDLight, "lifx": LIFXLight, "yeelight": YeelightLight,
             "openrgb": OpenRGBLight}[cfg.kind](cfg)
@@ -879,4 +889,64 @@ def list_hub_lights(kind, ip, token, url=""):
     if kind in PC_KINDS:
         import pcsdk
         return pcsdk.list_devices(kind)
+    if kind == "lotus":
+        import bluelights
+        return bluelights.scan()
     return []
+
+
+# --------------------------------------------------------------------------- OpenRGB: stato e avvio
+
+OPENRGB_PORT = 6742
+
+
+def openrgb_running(host: str = "127.0.0.1", port: int = OPENRGB_PORT, timeout: float = 0.25) -> bool:
+    """True se il server SDK di OpenRGB risponde (OpenRGB aperto e «Start Server» attivo)."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def find_openrgb(saved: str = "") -> str:
+    """Percorso di OpenRGB su questo computer ("" se non trovato)."""
+    import sys
+    cands = [saved] if saved else []
+    if sys.platform == "win32":
+        for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            base = os.environ.get(env)
+            if base:
+                cands += [os.path.join(base, "OpenRGB", "OpenRGB.exe"),
+                          os.path.join(base, "Programs", "OpenRGB", "OpenRGB.exe")]
+        try:
+            import winreg
+            for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                for sub in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenRGB",
+                            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\OpenRGB"):
+                    try:
+                        with winreg.OpenKey(root, sub) as k:
+                            loc = winreg.QueryValueEx(k, "InstallLocation")[0]
+                            cands.append(os.path.join(loc, "OpenRGB.exe"))
+                    except OSError:
+                        pass
+        except ImportError:
+            pass
+    elif sys.platform == "darwin":
+        cands += ["/Applications/OpenRGB.app", os.path.expanduser("~/Applications/OpenRGB.app")]
+    for c in cands:
+        if c and os.path.exists(c):
+            return c
+    return ""
+
+
+def launch_openrgb(path: str) -> None:
+    """Apre OpenRGB ridotto a icona e con il server SDK già acceso (opzioni ufficiali da riga di comando)."""
+    import subprocess
+    import sys
+    args = ["--server", "--startminimized"]
+    if path.endswith(".app"):
+        subprocess.Popen(["open", "-g", "-a", path, "--args", *args])
+    else:
+        flags = 0x00000008 if sys.platform == "win32" else 0          # DETACHED_PROCESS
+        subprocess.Popen([path, *args], cwd=os.path.dirname(path) or None, creationflags=flags, close_fds=True)

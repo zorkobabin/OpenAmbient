@@ -57,10 +57,12 @@ Quando l'immagine è ferma (desktop, pausa) l'app rallenta da sola per risparmia
   per l'effetto più reattivo usa luci "veloci" (Govee, WLED, LIFX, RGB del PC).
 
 ## Luci compatibili
+**Bluetooth:** strisce LED Lotus Lantern / ELK-BLEDOM (app Lotus Lantern, LotusLamp X, duoCo Strip).
 **In rete:** WiZ · Govee (LAN) · Philips Hue (Bridge) · IKEA DIRIGERA · Nanoleaf · WLED · LIFX · Yeelight ·
 Home Assistant (per Tapo, Matter, Shelly, Zigbee…).
 **Periferiche PC:** Razer Chroma (Synapse) · Logitech G (G HUB) · Corsair iCUE (RAM, ventole…) · ASUS Aura
-(Armoury Crate) · OpenRGB (schede madri, schede video, ventole ARGB, Strimer…).
+(Armoury Crate) · OpenRGB (schede madri, schede video, ventole ARGB, Strimer…) · cooler e ventole ARGB be quiet!
+(tramite la presa ARGB della scheda madre, con OpenRGB).
 
 *I nomi dei prodotti sono marchi dei rispettivi proprietari e sono citati solo per indicare la compatibilità.
 OpenAmbient non è affiliato né approvato da nessuno di essi.*
@@ -90,6 +92,9 @@ Per le **periferiche del PC** serve il programma del produttore (solo quelli dei
 | ASUS Aura (scheda madre, GPU) | [Armoury Crate](https://www.asus.com/supportonly/Armoury%20Crate/HelpDesk_Download/) | se OpenAmbient non vede nulla, usa OpenRGB |
 | Tutto il resto dell'RGB del PC (schede madri, schede video, ventole ARGB, Lian Li Strimer…) | [OpenRGB 1.0 o successivo](https://openrgb.org/releases.html) | *SDK Server → Start Server* (solo su questo PC) |
 
+**Strisce Lotus Lantern:** serve il Bluetooth del computer; chiudi l'app sul telefono prima di collegarle (la
+striscia accetta una connessione alla volta). Il Bluetooth è più lento del Wi-Fi: fino a ~15 cambi colore al secondo.
+
 Nelle app delle luci di rete attiva il controllo locale: **WiZ** → *Impostazioni → Consenti comunicazione locale*;
 **Govee Home** → luce → *LAN Control*; **Yeelight** → *Controllo LAN*. Hue, IKEA e Nanoleaf si abbinano dall'app
 (procedura guidata col pulsante **+**).
@@ -108,6 +113,17 @@ cartella) → *Esegui come amministratore*. Apre il firewall **solo** per OpenAm
 controlla anche che la rete Wi-Fi di casa sia impostata come *Privata* in Windows.
 **Se una periferica del PC non compare:** controlla che il programma del produttore sia aperto e che l'opzione
 della tabella sopra sia attiva, poi premi *Diagnostica PC*.
+
+## Devo aprire OpenRGB prima?
+OpenRGB deve essere **aperto con il server SDK acceso** per le periferiche che comanda, ma l'ordine non conta:
+finché è chiuso OpenAmbient mostra un avviso (con il pulsante **Apri OpenRGB**) e le luci si collegano da sole
+appena è pronto. Attiva *Schermo → Apri anche OpenRGB* e lo apre OpenAmbient per te. Lo stesso vale per iCUE,
+Synapse e G HUB.
+
+## Una sola copia alla volta
+Se apri OpenAmbient mentre è già in esecuzione (anche ridotto a icona, o una versione vecchia rimasta nei processi),
+ti chiede se **mostrare quella aperta** o **chiudere le altre e aprire**: due copie che comandano le stesse luci le
+farebbero sfarfallare. Con l'avvio automatico, se è già aperto non fa nulla.
 
 ## Avvio con il computer
 *Schermo → Avvia con il computer*: all'accensione OpenAmbient parte ridotto a icona e riprende l'ultimo profilo.

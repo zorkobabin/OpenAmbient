@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
@@ -495,7 +495,7 @@ class AddDialog(Dialog):
         kind = self.to_kind[self.kind.get()]
         if kind in brands.HUB_KINDS:
             self.destroy()
-            PairDialog(self.app, kind)
+            PairDialog(self.app, brands.KIND_ALIASES.get(kind, kind), flavor=kind)
             return
         ip = self.ip.get().strip()
         if not ip:
@@ -523,21 +523,32 @@ PAIR_HELP = {
                "per la RAM (iCUE oppure Armoury Crate).",
     "openrgb": "OpenRGB aperto (una sola volta) con il server SDK avviato. Scegli il dispositivo intero oppure "
                "le singole zone (es. le prese ARGB della scheda madre): non entrambi.",
+    "lotus": "Strisce LED Bluetooth comandate dalle app Lotus Lantern, LotusLamp X o duoCo Strip (nome Bluetooth "
+             "ELK-BLEDOM, MELK, LEDBLE…). Serve il Bluetooth del computer acceso e la striscia vicina. Prima di "
+             "premere «Collega» chiudi del tutto l'app sul telefono: la striscia accetta una sola connessione alla "
+             "volta.",
+    "bequiet": "be quiet! non ha un suo programma per le luci: cooler (Dark Rock, Pure Loop, Silent Loop…) e "
+               "ventole Light Wings si collegano a una presa ARGB a 3 pin della scheda madre o a un hub ARGB, e si "
+               "comandano tramite OpenRGB. Apri OpenRGB con il server SDK avviato, premi «Collega» e scegli la "
+               "presa a cui è collegato il cooler (es. «Aura Addressable 3»). Se la presa risulta con 0 LED, in "
+               "OpenRGB selezionala → Resize e inserisci il numero di LED.",
 }
 
 
 class PairDialog(Dialog):
-    def __init__(self, app: "App", kind: str, ip: str = ""):
-        super().__init__(app, t("Collega {kind}", kind=kind_label(kind)), "600x620")
+    def __init__(self, app: "App", kind: str, ip: str = "", flavor: str = ""):
+        flavor = flavor or kind
+        super().__init__(app, t("Collega {kind}", kind=kind_label(flavor)), "600x620")
         self.kind = kind
+        self.flavor = flavor
         self.columnconfigure(0, weight=1)
         self.rowconfigure(5, weight=1)
         self.token = ""
         self.found = []
         self.checks = []
-        ctk.CTkLabel(self, text=kind_label(kind).upper(), text_color=CYAN,
+        ctk.CTkLabel(self, text=kind_label(flavor).upper(), text_color=CYAN,
                      font=font(15, "bold", mono=True)).grid(row=0, column=0, sticky="w", padx=18, pady=(16, 4))
-        hint(self, t(PAIR_HELP[kind]), wrap=550).grid(row=1, column=0, sticky="ew", padx=18)
+        hint(self, t(PAIR_HELP[flavor]), wrap=550).grid(row=1, column=0, sticky="ew", padx=18)
         form = ctk.CTkFrame(self, fg_color="transparent")
         form.grid(row=2, column=0, sticky="ew", padx=18, pady=(10, 0))
         form.columnconfigure(1, weight=1)
@@ -550,7 +561,7 @@ class PairDialog(Dialog):
             ctk.CTkLabel(form, text="Token", text_color=TEXT).grid(row=1, column=0, sticky="w")
             self.tok = ctk.CTkEntry(form, show="•", fg_color=PANEL, border_color=LINE)
             self.tok.grid(row=1, column=1, sticky="ew", padx=8, pady=3)
-        elif kind not in brands.PC_KINDS:
+        elif kind not in brands.PC_KINDS and kind not in brands.BLE_KINDS:
             ctk.CTkLabel(form, text="IP", text_color=TEXT).grid(row=0, column=0, sticky="w")
             self.addr = ctk.CTkEntry(form, placeholder_text="127.0.0.1" if kind == "openrgb" else "192.168.1.x",
                                      fg_color=PANEL, border_color=LINE)
@@ -604,7 +615,9 @@ class PairDialog(Dialog):
                 code, ver = brands.dirigera_start_pair(addr)
                 token = self._wait(lambda: brands.dirigera_finish_pair(addr, code, ver), 60,
                                    t("Premi ora il pulsante d'azione sotto l'hub DIRIGERA…"))
-            if k != "openrgb" and k not in brands.PC_KINDS and not token:
+            if k == "lotus":
+                self.say(t("Cerco strisce Bluetooth vicine (circa 6 secondi)…"))
+            if k != "openrgb" and k not in brands.PC_KINDS and k not in brands.BLE_KINDS and not token:
                 raise ValueError(t("abbinamento non riuscito (pulsante non premuto in tempo?)"))
             self.token = token or ""
             lights = brands.list_hub_lights(k, addr, self.token, addr if k == "ha" else "")
@@ -623,7 +636,11 @@ class PairDialog(Dialog):
             label = l["name"] + ("" if l.get("color", True) or self.kind == "openrgb" else t("  (solo bianco)"))
             cb = ctk.CTkCheckBox(self.list, text=label, text_color=TEXT, font=font(12), fg_color=CYAN,
                                  hover_color=dim(CYAN, 0.5), border_color=LINE, checkmark_color=BG)
-            if l.get("color", True):
+            if self.flavor == "bequiet":
+                # preseleziona solo le prese ARGB della scheda madre, dove si collegano i LED be quiet!
+                if any(w in l["name"].lower() for w in ("addressable", "argb", "header", "jrainbow", "led strip")):
+                    cb.select()
+            elif l.get("color", True):
                 cb.select()
             cb.pack(anchor="w", pady=3, padx=6)
             self.checks.append(cb)
@@ -636,8 +653,11 @@ class PairDialog(Dialog):
         for cb, (addr, l) in zip(self.checks, self.found):
             if not cb.get():
                 continue
-            d = DeviceConfig(kind=self.kind, ip="" if self.kind == "ha" else addr, name=l["name"].strip(" └"),
-                             token=self.token, light_id=str(l["light_id"]), url=addr if self.kind == "ha" else "")
+            name = l["name"].strip(" └")
+            d = DeviceConfig(kind=self.kind, ip="" if self.kind == "ha" else addr,
+                             name=f"be quiet! · {name}" if self.flavor == "bequiet" else name,
+                             token=self.token, light_id=str(l["light_id"]), url=addr if self.kind == "ha" else "",
+                             icon="ventola" if self.flavor == "bequiet" else "")
             n += self.app.add_device(d)
         self.app.devices_changed()
         self.app.set_status(t("Aggiunte {n} luci.", n=n))
@@ -785,7 +805,8 @@ class ColorTest(ctk.CTkToplevel):
 # ============================================================================ finestra principale
 
 class App(ctk.CTk):
-    def __init__(self, autostart=False):
+    def __init__(self, autostart=False, lock=None):
+        self.lock = lock
         sysint.set_app_id()
         super().__init__()
         self.title(APP_NAME)
@@ -821,6 +842,17 @@ class App(ctk.CTk):
         self.status = ctk.CTkLabel(head, text=t("> pronto"), text_color=MUTED, font=font(11, mono=True),
                                    wraplength=760, justify="left", anchor="w")
         self.status.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        # avviso: programmi delle periferiche chiusi / luci non raggiungibili
+        self.warn = ctk.CTkFrame(head, fg_color=dim(AMBER, 0.14), corner_radius=8, border_width=1,
+                                 border_color=dim(AMBER, 0.7))
+        self.warn.columnconfigure(0, weight=1)
+        self.warn_lbl = ctk.CTkLabel(self.warn, text="", text_color=AMBER, font=font(12), justify="left",
+                                     anchor="w", wraplength=520)
+        self.warn_lbl.grid(row=0, column=0, sticky="ew", padx=(12, 6), pady=8)
+        self.warn_btn = neon_button(self.warn, t("APRI OPENRGB"), self.open_openrgb, AMBER, 140, 30)
+        self.warn_btn.grid(row=0, column=1, padx=(0, 10), pady=8)
+        self._orgb_up = None          # ultimo stato noto del server OpenRGB
+        self._orgb_launched = False
 
         # --- profili: un clic = impostazioni ideali + avvio
         bar = ctk.CTkFrame(self, fg_color="transparent")
@@ -870,6 +902,9 @@ class App(ctk.CTk):
         self.refresh_profiles()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(150, self.tick)
+        self.after(300, self.poll_commands)
+        threading.Thread(target=self._auto_open_openrgb, daemon=True).start()
+        self.after(1500, self.check_warnings)
 
     # ---------------------------------------------------------------- schede
     def build_lights_tab(self):
@@ -962,6 +997,8 @@ class App(ctk.CTk):
         self.auto_sw = neon_switch(arow, t("Avvia con il computer"), sysint.autostart_enabled(), self._set_autostart,
                                    GREEN)
         self.auto_sw.pack(side="left")
+        neon_switch(arow, t("Apri anche OpenRGB"), c.openrgb_launch, lambda v: self._gset("openrgb_launch", v),
+                    GREEN).pack(side="left", padx=(24, 0))
         hint(tab, t("All'accensione OpenAmbient parte ridotto a icona e riprende l'ultimo profilo usato. Se OpenRGB, "
                     "iCUE o Synapse partono dopo, le loro luci vengono ricollegate da sole entro pochi secondi."),
              10).grid(row=len(items) + 6, column=0, sticky="w", padx=12)
@@ -1277,11 +1314,9 @@ class App(ctk.CTk):
         if self.engine.running:
             music = self.cfg.mode == "musica"
             what = t("musica") if music else t("schermo")
-            failed = getattr(self.engine, "failed", [])
             saving = t(" · risparmio (schermo fermo)") if getattr(self.engine, "idle", False) and not music else ""
             self.set_status(t("{profile} · sync {what} · {fps} agg/s", profile=t(self.cfg.profile).lower(), what=what,
-                              fps=f"{self.engine.measured_fps:.0f}") + saving
-                            + (t(" · ⚠ non raggiungibili: {who}", who="; ".join(failed)) if failed else ""))
+                              fps=f"{self.engine.measured_fps:.0f}") + saving)
             for card in self.cards:
                 p = self.engine.preview.get(id(card.dev))
                 if p:
@@ -1297,6 +1332,84 @@ class App(ctk.CTk):
             self.stop_engine()
             self.set_status(self.engine.status)
         self.after(100, self.tick)
+
+    # ------------------------------------------------------------------ avvisi
+    SOFTWARE = {"corsair": "iCUE (con «Abilita SDK»)", "razer": "Razer Synapse", "logitech": "Logitech G HUB",
+                "asus": "Armoury Crate"}
+
+    def _orgb_devices(self):
+        return [d for d in self.cfg.devices if d.enabled and d.kind == "openrgb"]
+
+    def check_warnings(self):
+        """Ogni 3 secondi: OpenRGB è aperto? ci sono luci che non rispondono? (controllo in background)"""
+        def work():
+            devs = self._orgb_devices()
+            up = brands.openrgb_running(devs[0].ip or "127.0.0.1") if devs else None
+            self.after(0, lambda: self._show_warnings(up))
+        threading.Thread(target=work, daemon=True).start()
+        self.after(3000, self.check_warnings)
+
+    def _show_warnings(self, orgb_up):
+        lines, need_orgb = [], False
+        devs = self._orgb_devices()
+        if devs and orgb_up is False:
+            need_orgb = True
+            names = ", ".join(d.name for d in devs[:3]) + ("…" if len(devs) > 3 else "")
+            lines.append(t("OpenRGB non è aperto (o il suo server è spento): {names} restano spente. Aprilo e "
+                           "attiva «SDK Server → Start Server»: le luci si collegano da sole.", names=names))
+        # luce fissa: quando OpenRGB torna disponibile riapplica il colore
+        if devs and orgb_up and self._orgb_up is False and self.cfg.mode == "statico":
+            threading.Thread(target=core.static_light, args=(self.cfg,), daemon=True).start()
+        self._orgb_up = orgb_up
+        others = [d for d in (self.engine.pending if self.engine.running else []) if d.kind != "openrgb"]
+        by_sw = {}
+        for d in others:
+            by_sw.setdefault(t(self.SOFTWARE[d.kind]) if d.kind in self.SOFTWARE else "", []).append(d.name or d.kind)
+        for sw, names in by_sw.items():
+            if sw:
+                lines.append(t("{sw} non risponde: {names}. Aprilo, le luci si collegano da sole.", sw=sw,
+                               names=", ".join(names)))
+            else:
+                lines.append(t("Non raggiungibili in rete: {names}. Controlla che siano accese e sulla stessa rete.",
+                               names=", ".join(names)))
+        if lines:
+            self.warn_lbl.configure(text="⚠  " + "\n⚠  ".join(lines))
+            if need_orgb:
+                path = brands.find_openrgb(self.cfg.openrgb_path)
+                self.warn_btn.configure(text=t("APRI OPENRGB") if path else t("TROVA OPENRGB…"))
+                self.warn_btn.grid()
+            else:
+                self.warn_btn.grid_remove()
+            self.warn.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+        else:
+            self.warn.grid_remove()
+
+    def open_openrgb(self):
+        path = brands.find_openrgb(self.cfg.openrgb_path)
+        if not path:
+            from tkinter import filedialog
+            path = filedialog.askopenfilename(title=t("Dove si trova OpenRGB?"),
+                                              filetypes=[("OpenRGB", "OpenRGB*.exe OpenRGB.app"), ("*", "*")])
+            if not path:
+                return
+            self.cfg.openrgb_path = path
+            self.schedule_save()
+        try:
+            brands.launch_openrgb(path)
+            self._orgb_launched = True
+            self.set_status(t("Apro OpenRGB… le luci si collegano appena è pronto."))
+        except Exception as e:  # noqa: BLE001
+            self.set_status(t("Errore: {e}", e=e))
+
+    def _auto_open_openrgb(self):
+        if self.cfg.openrgb_launch and self._orgb_devices() and not brands.openrgb_running():
+            path = brands.find_openrgb(self.cfg.openrgb_path)
+            if path:
+                try:
+                    brands.launch_openrgb(path)
+                    self._orgb_launched = True
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _set_autostart(self, on):
         try:
@@ -1334,21 +1447,109 @@ class App(ctk.CTk):
         self.engine.stop()
         core.save_config(self.cfg)
         if getattr(sys, "frozen", False):
-            cmd = [sys.executable]
+            cmd = [sys.executable, "--restart"]
         else:
-            cmd = [sys.executable, os.path.abspath(__file__)]
+            cmd = [sys.executable, os.path.abspath(__file__), "--restart"]
+        if self.lock is not None:
+            self.lock.release()          # la nuova copia può prendere il lucchetto
         subprocess.Popen(cmd, close_fds=True)
         self.destroy()
 
     def on_close(self):
         self.engine.stop()
         core.save_config(self.cfg)
+        if self.lock is not None:
+            self.lock.release()
         self.destroy()
+
+    def poll_commands(self):
+        """Comandi da un secondo avvio di OpenAmbient: mostra la finestra o chiudi."""
+        if self.lock is not None:
+            while self.lock.commands:
+                cmd = self.lock.commands.pop(0)
+                if cmd == "SHOW":
+                    self.deiconify()
+                    self.lift()
+                    self.attributes("-topmost", True)
+                    self.after(400, lambda: self.attributes("-topmost", False))
+                    self.focus_force()
+                elif cmd == "QUIT":
+                    self.on_close()
+                    return
+        self.after(300, self.poll_commands)
+
+
+class AlreadyOpen(ctk.CTk):
+    """Secondo avvio: OpenAmbient è già aperto (o ci sono copie rimaste nei processi)."""
+
+    def __init__(self, lock_held_elsewhere: bool, extra: int):
+        sysint.set_app_id()
+        super().__init__()
+        self.choice = None
+        self.title(APP_NAME)
+        self.configure(fg_color=BG)
+        self.resizable(False, False)
+        sysint.apply_icon(self, core.resource_path)
+        ctk.CTkLabel(self, text=t("OPENAMBIENT È GIÀ APERTO"), text_color=AMBER,
+                     font=font(15, "bold", mono=True)).pack(anchor="w", padx=22, pady=(20, 6))
+        msg = t("C'è già una copia di OpenAmbient in esecuzione (magari ridotta a icona o vicino all'orologio).")
+        if extra > 1 or not lock_held_elsewhere:
+            msg = t("Ci sono {n} copie di OpenAmbient nei processi, anche di versioni precedenti: possono "
+                    "comandare le luci insieme e farle sfarfallare.", n=extra)
+        hint(self, msg, 12, wrap=440).pack(anchor="w", padx=22)
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", padx=22, pady=(18, 20))
+        if lock_held_elsewhere:
+            neon_button(row, t("MOSTRA QUELLA APERTA"), lambda: self.done("show"), CYAN, 190, 36).pack(side="left")
+        neon_button(row, t("CHIUDI LE ALTRE E APRI"), lambda: self.done("close"), GREEN, 200, 36,
+                    filled=True).pack(side="left", padx=10)
+        ghost = ctk.CTkButton(row, text=t("Annulla"), command=lambda: self.done(None), fg_color="transparent",
+                              hover_color=CARD_HI, text_color=MUTED, width=80, height=36, font=font(12))
+        ghost.pack(side="right")
+        self.protocol("WM_DELETE_WINDOW", lambda: self.done(None))
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        self.geometry(f"+{(self.winfo_screenwidth() - w) // 2}+{(self.winfo_screenheight() - h) // 3}")
+        self.lift()
+        self.attributes("-topmost", True)
+
+    def done(self, choice):
+        self.choice = choice
+        self.destroy()
+
+
+def _single_instance(auto: bool):
+    """Restituisce il lucchetto se questa copia può partire, altrimenti None (e intanto gestisce le altre)."""
+    lock = sysint.InstanceLock()
+    got = lock.acquire(wait=6.0 if "--restart" in sys.argv else 0.0)
+    others = sysint.other_instances()
+    if got and not others:
+        return lock
+    if auto:                      # avvio automatico: se è già aperto non disturba
+        lock.release()
+        return None
+    cfg = core.load_config()
+    i18n.set_lang(cfg.lang)
+    dlg = AlreadyOpen(lock_held_elsewhere=not got, extra=max(1, len(others)))
+    dlg.mainloop()
+    if dlg.choice == "show":
+        sysint.send_command("SHOW")
+        return None
+    if dlg.choice == "close":
+        lock.release()
+        sysint.close_instances()
+        if lock.acquire(wait=6.0):
+            return lock
+    lock.release()
+    return None
 
 
 if __name__ == "__main__":
     auto = "--autostart" in sys.argv
-    app = App(autostart=auto)
+    lock = _single_instance(auto)
+    if lock is None:
+        sys.exit(0)
+    app = App(autostart=auto, lock=lock)
     sysint.refresh_autostart()
     if auto:
         app.after(300, app.iconify)

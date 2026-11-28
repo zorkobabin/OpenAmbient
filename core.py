@@ -90,6 +90,8 @@ class AppConfig:
     perf: str = "Bilanciata"       # prestazioni: Leggera | Bilanciata | Massima
     lang: str = "auto"             # lingua interfaccia: auto | it | en
     color_method: str = "dominante"  # "dominante" = colore prevalente della zona, "media" = media pesata
+    openrgb_path: str = ""         # percorso di OpenRGB (se non è nella cartella standard)
+    openrgb_launch: bool = False   # apri OpenRGB insieme a OpenAmbient se non è già aperto
     devices: list = field(default_factory=list)
 
     def device_objs(self) -> list[DeviceConfig]:
@@ -766,7 +768,7 @@ def default_icon(d: "DeviceConfig") -> str:
         if key in name:
             return icon
     return {"govee": "bar", "wled": "strisce", "openrgb": "strisce", "asus": "cpu", "razer": "mouse",
-            "logitech": "tastiera", "corsair": "ram", "nanoleaf": "strisce"}.get(d.kind, "lampadina")
+            "logitech": "tastiera", "corsair": "ram", "nanoleaf": "strisce", "lotus": "strisce"}.get(d.kind, "lampadina")
 
 
 # combinazioni di colori del profilo Musica (None = arcobaleno continuo)
@@ -918,6 +920,13 @@ class SyncEngine:
         self.preview: dict[int, tuple] = {}   # id(DeviceConfig) -> (sorgente, luce, intensità)
         self.status = t("Fermo")
         self.measured_fps = 0.0
+        self.failed: list[str] = []
+        self._pending: list = []
+
+    @property
+    def pending(self) -> list:
+        """Luci che al momento non rispondono (vengono riprovate da sole ogni RETRY_S secondi)."""
+        return list(self._pending)
 
     @property
     def running(self) -> bool:
@@ -1316,8 +1325,8 @@ def apply_profile(cfg: AppConfig, name: str) -> None:
 # limiti di velocità per tipo (hub Zigbee e Home Assistant sono lenti, LED diretti veloci)
 MAX_RATE = {"wiz": 15, "govee": 30, "wled": 40, "lifx": 20, "yeelight": 15,
             "hue": 5, "nanoleaf": 5, "ha": 4, "dirigera": 3, "openrgb": 30,
-            "asus": 30, "razer": 20, "logitech": 30, "corsair": 30}
-FAST_KINDS = {"govee", "wled", "lifx", "openrgb", "asus", "razer", "logitech", "corsair"}
+            "asus": 30, "razer": 20, "logitech": 30, "corsair": 30, "lotus": 15}
+FAST_KINDS = {"govee", "wled", "lifx", "openrgb", "asus", "razer", "logitech", "corsair", "lotus"}
 
 
 def kind_settings(profile: str, kind: str) -> dict:

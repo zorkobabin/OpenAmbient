@@ -331,3 +331,50 @@ EN.update({
     "Avvio automatico attivo.": "Start with the computer: on.",
     "Avvio automatico disattivato.": "Start with the computer: off.",
 })
+EN.update({
+    "PC · be quiet! (cooler e ventole ARGB)": "PC · be quiet! (ARGB coolers and fans)",
+    "be quiet! non ha un suo programma per le luci: cooler (Dark Rock, Pure Loop, Silent Loop…) e "
+    "ventole Light Wings si collegano a una presa ARGB a 3 pin della scheda madre o a un hub ARGB, e si "
+    "comandano tramite OpenRGB. Apri OpenRGB con il server SDK avviato, premi «Collega» e scegli la "
+    "presa a cui è collegato il cooler (es. «Aura Addressable 3»). Se la presa risulta con 0 LED, in "
+    "OpenRGB selezionala → Resize e inserisci il numero di LED.":
+        "be quiet! has no lighting software of its own: coolers (Dark Rock, Pure Loop, Silent Loop…) and Light "
+        "Wings fans plug into a 3-pin ARGB header on the motherboard or an ARGB hub, and are controlled through "
+        "OpenRGB. Open OpenRGB with the SDK server started, press «Connect» and pick the header the cooler is "
+        "plugged into (e.g. «Aura Addressable 3»). If the header shows 0 LEDs, select it in OpenRGB → Resize "
+        "and enter the number of LEDs.",
+    "APRI OPENRGB": "OPEN OPENRGB", "TROVA OPENRGB…": "FIND OPENRGB…", "Dove si trova OpenRGB?": "Where is OpenRGB?",
+    "Apri anche OpenRGB": "Also open OpenRGB",
+    "OpenRGB non è aperto (o il suo server è spento): {names} restano spente. Aprilo e "
+    "attiva «SDK Server → Start Server»: le luci si collegano da sole.":
+        "OpenRGB isn't open (or its server is off): {names} stay off. Open it and turn on "
+        "«SDK Server → Start Server»: the lights connect by themselves.",
+    "{sw} non risponde: {names}. Aprilo, le luci si collegano da sole.":
+        "{sw} isn't responding: {names}. Open it and the lights connect by themselves.",
+    "Non raggiungibili in rete: {names}. Controlla che siano accese e sulla stessa rete.":
+        "Unreachable on the network: {names}. Check that they're powered on and on the same network.",
+    "Apro OpenRGB… le luci si collegano appena è pronto.": "Opening OpenRGB… the lights connect as soon as it's ready.",
+    "iCUE (con «Abilita SDK»)": "iCUE (with «Enable SDK»)",
+})
+EN.update({
+    "OPENAMBIENT È GIÀ APERTO": "OPENAMBIENT IS ALREADY OPEN",
+    "C'è già una copia di OpenAmbient in esecuzione (magari ridotta a icona o vicino all'orologio).":
+        "A copy of OpenAmbient is already running (maybe minimized or near the clock).",
+    "Ci sono {n} copie di OpenAmbient nei processi, anche di versioni precedenti: possono "
+    "comandare le luci insieme e farle sfarfallare.":
+        "There are {n} copies of OpenAmbient among the running processes, including older versions: they can "
+        "drive the lights at the same time and make them flicker.",
+    "MOSTRA QUELLA APERTA": "SHOW THE OPEN ONE", "CHIUDI LE ALTRE E APRI": "CLOSE OTHERS AND OPEN",
+    "Annulla": "Cancel",
+})
+EN.update({
+    "Lotus Lantern / ELK-BLEDOM (Bluetooth)": "Lotus Lantern / ELK-BLEDOM (Bluetooth)",
+    "Cerco strisce Bluetooth vicine (circa 6 secondi)…": "Looking for nearby Bluetooth strips (about 6 seconds)…",
+    "Strisce LED Bluetooth comandate dalle app Lotus Lantern, LotusLamp X o duoCo Strip (nome Bluetooth "
+    "ELK-BLEDOM, MELK, LEDBLE…). Serve il Bluetooth del computer acceso e la striscia vicina. Prima di "
+    "premere «Collega» chiudi del tutto l'app sul telefono: la striscia accetta una sola connessione alla "
+    "volta.":
+        "Bluetooth LED strips controlled by the Lotus Lantern, LotusLamp X or duoCo Strip apps (Bluetooth name "
+        "ELK-BLEDOM, MELK, LEDBLE…). The computer's Bluetooth must be on and the strip nearby. Before pressing "
+        "«Connect», fully close the app on your phone: the strip accepts only one connection at a time.",
+})
