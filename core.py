@@ -1,6 +1,7 @@
 """OpenAmbient - motore: cattura schermo, calcolo colori, controllo luci WiZ e Govee in LAN."""
 from __future__ import annotations
 
+from i18n import t
 import base64
 import colorsys
 import json
@@ -81,6 +82,7 @@ class AppConfig:
     music_beat: bool = True        # profilo Musica: lampo sui bassi
     music_palette: str = "Arcobaleno"   # profilo Musica: combinazione di colori
     perf: str = "Bilanciata"       # prestazioni: Leggera | Bilanciata | Massima
+    lang: str = "auto"             # lingua interfaccia: auto | it | en
     devices: list = field(default_factory=list)
 
     def device_objs(self) -> list[DeviceConfig]:
@@ -403,7 +405,7 @@ def discover_govee(timeout: float = 3.0) -> tuple[list[dict], str | None]:
         rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         rx.bind(("", GOVEE_LISTEN_PORT))
     except OSError:
-        return [], "Porta 4002 occupata: chiudi Govee Desktop (anche dalla barra delle icone) e riprova."
+        return [], t("Porta 4002 occupata: chiudi Govee Desktop (anche dalla barra delle icone) e riprova.")
     for ip in local:
         try:
             mreq = socket.inet_aton(GOVEE_MCAST[0]) + socket.inet_aton(ip)
@@ -779,7 +781,7 @@ class SyncEngine:
         self._thread = None
         self._stop = threading.Event()
         self.preview: dict[int, tuple] = {}   # id(DeviceConfig) -> (sorgente, luce, intensità)
-        self.status = "Fermo"
+        self.status = t("Fermo")
         self.measured_fps = 0.0
 
     @property
@@ -819,7 +821,7 @@ class SyncEngine:
             else:
                 self._run_screen(states)
         except Exception as e:  # noqa: BLE001
-            self.status = f"Errore: {e}"
+            self.status = t("Errore: {e}", e=e)
         finally:
             for st in states:
                 try:
@@ -827,8 +829,8 @@ class SyncEngine:
                     st.dev.close()
                 except Exception:  # noqa: BLE001
                     pass
-            if not self.status.startswith("Errore"):
-                self.status = "Fermo"
+            if not self.status.startswith((t("Errore"), "Errore")):
+                self.status = t("Fermo")
 
     def _tick_fps(self, t0):
         self._frames = getattr(self, "_frames", 0) + 1
@@ -841,9 +843,9 @@ class SyncEngine:
         try:
             import mss
         except ImportError:
-            self.status = "Errore: manca il pacchetto 'mss' (pip install mss)"
+            self.status = t("Errore: manca il pacchetto 'mss' (pip install mss)")
             return
-        self.status = "Schermo"
+        self.status = t("Schermo")
         last_sig, still_since = None, time.monotonic()
         with mss.mss() as sct:
             while not self._stop.is_set():
@@ -873,9 +875,9 @@ class SyncEngine:
         try:
             src = source or AudioSource()
         except Exception as e:  # noqa: BLE001
-            self.status = f"Errore: audio non disponibile ({e})"
+            self.status = t("Errore: audio non disponibile ({e})", e=e)
             return
-        self.status = "Musica"
+        self.status = t("Musica")
         ana = MusicAnalyzer(src.rate)
         try:
             while not self._stop.is_set():
@@ -1042,22 +1044,22 @@ def wiz_model(ip: str) -> str:
     dev = WizLight(ip)
     try:
         res = dev.query("getSystemConfig") or {}
-        return res.get("moduleName", "") or "sconosciuto"
+        return res.get("moduleName", "") or t("sconosciuto")
     finally:
         dev.close()
 
 
 def test_center(cfg: DeviceConfig, report) -> None:
     """Accende anello rosso + un metodo alla volta per capire cosa accende la luce centrale."""
-    report(f"Modello plafoniera: {wiz_model(cfg.ip)} · guarda quando si accende la luce centrale…")
+    report(t("Modello plafoniera: {model} · guarda quando si accende la luce centrale…", model=wiz_model(cfg.ip)))
     time.sleep(1.5)
     dev = WizLight(cfg.ip)
     try:
         for label, extra in CENTER_TESTS:
-            report(label)
+            report(t(label))
             dev.set_color((255, 0, 0), 100, extra)
             time.sleep(3)
-        report("Fatto: scegli in «Luce centrale» il metodo con cui si è accesa (2, 3 o 4).")
+        report(t("Fatto: scegli in «Luce centrale» il metodo con cui si è accesa (2, 3 o 4)."))
     finally:
         dev.close()
 

@@ -5,6 +5,7 @@ abbinamento una tantum premendo un pulsante sul dispositivo; Home Assistant usa 
 """
 from __future__ import annotations
 
+from i18n import t
 import base64
 import colorsys
 import hashlib
@@ -595,7 +596,7 @@ class YeelightLight(BaseLight):
             srv.close()
             if peer != self.ip:                            # accetta solo la lampadina, nessun altro
                 conn.close()
-                raise OSError("connessione inattesa")
+                raise OSError(t("connessione inattesa"))
             self.music = conn
         except OSError:
             self.music = None
@@ -667,7 +668,7 @@ class OpenRGBLight(BaseLight):
                     self.dev = d
                     break
             if self.dev is None:
-                raise OSError(f"OpenRGB: dispositivo «{self.name}» non trovato")
+                raise OSError(t("OpenRGB: dispositivo «{name}» non trovato", name=self.name))
             self.target = self.dev
             if self.zone_name:
                 for z in self.dev.zones:
@@ -723,13 +724,13 @@ class OpenRGBLight(BaseLight):
                 n = len(self.target.leds)
             except Exception:  # noqa: BLE001
                 n = -1
-        extra = f" · errore: {self.last_error}" if getattr(self, "last_error", None) else ""
-        hint_ = "" if m.lower() == "direct" else (" · non è in modalità Direct: in OpenRGB selezionalo e "
-                                                   "scegli Mode → Direct")
+        extra = t(" · errore: {e}", e=self.last_error) if getattr(self, "last_error", None) else ""
+        hint_ = "" if m.lower() == "direct" else (t(" · non è in modalità Direct: in OpenRGB selezionalo e "
+                                                   "scegli Mode → Direct"))
         if n == 0:
-            hint_ += (" · ATTENZIONE: 0 LED configurati. In OpenRGB scegli la zona (es. «Aura Addressable 1»), "
-                      "premi Edit Device / Resize e inserisci il numero di LED, poi riavvia OpenAmbient")
-        return f"modalità OpenRGB «{m}» · {n} LED{extra}{hint_}"
+            hint_ += (t(" · ATTENZIONE: 0 LED configurati. In OpenRGB scegli la zona (es. «Aura Addressable 1»), "
+                      "premi Edit Device / Resize e inserisci il numero di LED, poi riavvia OpenAmbient"))
+        return t("modalità OpenRGB «{m}» · {n} LED{extra}{hint}", m=m, n=n, extra=extra, hint=hint_)
 
     def start(self, cfg):
         self.segment_mode = cfg.segment_mode
@@ -788,7 +789,7 @@ def openrgb_devices(host):
     cli.update()
     out = []
     for d in cli.devices:
-        out.append({"light_id": d.name, "name": f"{d.name} (tutto, {len(d.leds)} LED)", "color": True})
+        out.append({"light_id": d.name, "name": t("{name} (tutto, {n} LED)", name=d.name, n=len(d.leds)), "color": True})
         if len(d.zones) > 1:
             for z in d.zones:
                 if len(z.leds):
@@ -827,7 +828,7 @@ def discover_hubs(local_ips):
             http_json("GET", f"https://{h}:8443/v1/hub/status", timeout=1)
         except urllib.error.HTTPError as e:
             if e.code == 401:
-                return {"kind": "dirigera", "ip": h, "name": "Hub IKEA DIRIGERA"}
+                return {"kind": "dirigera", "ip": h, "name": t("Hub IKEA DIRIGERA")}
         except Exception:  # noqa: BLE001
             return None
         return None

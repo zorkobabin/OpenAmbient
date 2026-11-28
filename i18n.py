@@ -1,0 +1,290 @@
+"""OpenAmbient - lingue dell'interfaccia (italiano / English).
+
+Il testo nel codice è in italiano; t() lo restituisce tradotto quando la lingua attiva è l'inglese.
+Per aggiungere una lingua basta un altro dizionario come EN e una voce in LANGS.
+"""
+from __future__ import annotations
+
+import locale
+
+LANGS = {"it": "Italiano", "en": "English"}
+LANG = "it"
+
+
+def detect() -> str:
+    """Lingua del sistema: italiano se Windows è in italiano, altrimenti inglese."""
+    code = ""
+    try:
+        import ctypes
+        lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+        code = locale.windows_locale.get(lcid, "")
+    except Exception:  # noqa: BLE001
+        try:
+            code = locale.getlocale()[0] or ""
+        except Exception:  # noqa: BLE001
+            code = ""
+    return "it" if code.lower().startswith(("it", "italian")) else "en"
+
+
+def set_lang(code: str) -> str:
+    global LANG
+    LANG = code if code in LANGS else detect()
+    return LANG
+
+
+def t(text: str, **kw) -> str:
+    """Traduce un testo dell'interfaccia (e inserisce i valori {nome})."""
+    if LANG == "en":
+        text = EN.get(text, text)
+    return text.format(**kw) if kw else text
+
+
+EN = {
+    # --- profili, schede, valori dei menu
+    "Musica": "Music", "Lavoro": "Work", "Relax": "Relax", "Cinema": "Cinema", "Gaming": "Gaming",
+    "Luci": "Lights", "Schermo": "Screen", "Lavoro e Relax": "Work & Relax", "Profili": "Profiles",
+    "intero": "full", "sinistra": "left", "destra": "right", "alto": "top", "basso": "bottom", "centro": "center",
+    "verticale": "vertical", "orizzontale": "horizontal",
+    "spenta": "off", "canale freddo": "cold channel", "canale caldo": "warm channel",
+    "due zone (ratio)": "two zones (ratio)",
+    "bianche": "white", "spente": "off",
+    "Ultimo colore": "Last color", "Bianco tenue": "Soft white", "Spenta": "Off",
+    "Leggera": "Light", "Bilanciata": "Balanced", "Massima": "Maximum",
+    "Arcobaleno": "Rainbow", "Rave": "Rave", "Concerto": "Concert", "Party": "Party", "Christmas": "Christmas",
+    "Lampadina": "Bulb", "Plafoniera": "Ceiling light", "Lampada da terra": "Floor lamp",
+    "Lampada da tavolo": "Desk lamp", "Barra luminosa": "Light bar", "Striscia LED": "LED strip",
+    "Ventola": "Fan", "RAM": "RAM", "Mouse": "Mouse", "Tastiera": "Keyboard", "Scheda video": "Graphics card",
+    "CPU / scheda madre": "CPU / motherboard",
+    "PC · ASUS Aura (scheda madre, GPU, ARGB)": "PC · ASUS Aura (motherboard, GPU, ARGB)",
+    "PC · Corsair iCUE (RAM, ventole…)": "PC · Corsair iCUE (RAM, fans…)",
+    "PC · OpenRGB (tutte le periferiche)": "PC · OpenRGB (all devices)",
+    "Film e serie: transizioni morbide, luce più bassa, neri profondi.":
+        "Movies and series: smooth transitions, lower light, deep blacks.",
+    "Giochi: reazione rapida, colori vivi, luce piena.": "Games: fast reaction, vivid colors, full light.",
+    "Le luci seguono l'audio del PC: pulsano sui bassi e cambiano colore.":
+        "Lights follow your PC audio: they pulse on the bass and change color.",
+    "Produttività: luce bianca neutra e uniforme, niente effetti.":
+        "Productivity: neutral, even white light, no effects.",
+    "Luce calda e bassa per rilassarsi.": "Warm, low light to unwind.",
+
+    # --- scheda luce
+    "questo PC": "this PC", "Intensità": "Intensity", "Morbidezza": "Smoothing", "Zona schermo": "Screen zone",
+    "Avanzate  ▾": "Advanced  ▾", "Avanzate  ▴": "Advanced  ▴",
+    "Intensità minima": "Minimum intensity", "Luce che resta nelle scene scure.": "Light kept in dark scenes.",
+    "Con schermo nero": "On black screen",
+    "Cosa fa la luce quando la sua zona è nera: tiene l'ultimo colore all'intensità minima, "
+    "va su un bianco tenue o si spegne.":
+        "What the light does when its zone is black: keeps the last color at minimum intensity, "
+        "switches to a soft white or turns off.",
+    "Saturazione luce": "Light saturation",
+    "Colori più vivi (>1) o più tenui (<1) solo per questa luce.":
+        "More vivid (>1) or softer (<1) colors for this light only.",
+    "Aggiornamenti/sec": "Updates/sec",
+    "Già impostato bene dai profili: di solito non serve toccarlo.":
+        "Already set well by the profiles: usually no need to touch it.",
+    "Luminosità segue schermo/musica": "Brightness follows screen/music",
+    "Luce centrale": "Center light", "Prova": "Try", "Intensità centrale": "Center intensity",
+    "Bianco per colori chiari (colori più tenui)": "White for light colors (softer colors)",
+    "Colori diversi lungo la luce": "Different colors along the light",
+    "Zone · direzione": "Zones · direction", "Inverti": "Reverse",
+    "Divide lo schermo in N parti: verticale = dall'alto in basso, orizzontale = da sinistra a "
+    "destra. «Inverti» ribalta l'ordine se il colore scorre al contrario.":
+        "Splits the screen into N parts: vertical = top to bottom, horizontal = left to right. "
+        "«Reverse» flips the order if the colors run the wrong way.",
+    "Rimuovi luce": "Remove light",
+    "Test «{name}»: rosso → verde → blu → bianco…": "Test «{name}»: red → green → blue → white…",
+    "Test «{name}» inviato.": "Test «{name}» sent.",
+    "Test «{name}» non riuscito: {e}": "Test «{name}» failed: {e}",
+    "ICONA": "ICON",
+
+    # --- aggiungi / collega
+    "Aggiungi luce": "Add light", "AGGIUNGI LUCE": "ADD LIGHT",
+    "Scegli il tipo. Le luci in rete (WiZ, Govee, WLED, LIFX, Yeelight) vogliono l'IP; hub e "
+    "periferiche del PC si collegano con una procedura guidata.":
+        "Choose the type. Network lights (WiZ, Govee, WLED, LIFX, Yeelight) need the IP; hubs and "
+        "PC devices are connected with a guided setup.",
+    "IP es. 192.168.1.50": "IP e.g. 192.168.1.50", "AGGIUNGI": "ADD",
+    "si collega nel passo successivo": "connected in the next step",
+    "Scrivi l'IP della luce (lo trovi nell'app del produttore).":
+        "Enter the light's IP (you can find it in the manufacturer's app).",
+    "Inserisci l'IP del Bridge Hue (app Hue → Impostazioni → Bridge Hue → ⓘ).\n"
+    "Premi «Collega», poi entro 30 secondi premi il pulsante rotondo al centro del Bridge.":
+        "Enter the Hue Bridge IP (Hue app → Settings → Hue Bridges → ⓘ).\n"
+        "Press «Connect», then within 30 seconds press the round button on the Bridge.",
+    "Inserisci l'IP dell'hub IKEA DIRIGERA.\n"
+    "Premi «Collega», poi entro 60 secondi premi il pulsante d'azione sotto all'hub.":
+        "Enter the IKEA DIRIGERA hub IP.\n"
+        "Press «Connect», then within 60 seconds press the action button under the hub.",
+    "Inserisci l'IP del Nanoleaf. Tieni premuto il tasto di accensione 5–7 secondi (i LED "
+    "lampeggiano), poi premi subito «Collega».":
+        "Enter the Nanoleaf IP. Hold the power button for 5–7 seconds (the LEDs flash), "
+        "then press «Connect» right away.",
+    "Indirizzo di Home Assistant (es. http://homeassistant.local:8123) e un token "
+    "(profilo → Sicurezza → Token di accesso a lungo termine). Così usi qualsiasi luce di Home Assistant.":
+        "Home Assistant address (e.g. http://homeassistant.local:8123) and a token "
+        "(profile → Security → Long-lived access tokens). This lets you use any Home Assistant light.",
+    "Scheda madre, scheda video e ARGB tramite il kit ASUS Aura di Armoury Crate. "
+    "Se Armoury Crate non condivide le luci, usa «PC · OpenRGB».":
+        "Motherboard, graphics card and ARGB through the ASUS Aura SDK of Armoury Crate. "
+        "If Armoury Crate does not share the lights, use «PC · OpenRGB».",
+    "Periferiche Razer tramite Razer Chroma: serve Synapse aperto con «Chroma Apps» attivo.":
+        "Razer devices through Razer Chroma: Synapse must be open with «Chroma Apps» enabled.",
+    "Periferiche Logitech G: serve G HUB aperto.": "Logitech G devices: G HUB must be open.",
+    "RAM e periferiche Corsair: serve iCUE aperto con «Abilita SDK» attivo. Usa una sola strada "
+    "per la RAM (iCUE oppure Armoury Crate).":
+        "Corsair RAM and devices: iCUE must be open with «Enable SDK» on. Use only one program "
+        "for the RAM (iCUE or Armoury Crate).",
+    "OpenRGB aperto (una sola volta) con il server SDK avviato. Scegli il dispositivo intero oppure "
+    "le singole zone (es. le prese ARGB della scheda madre): non entrambi.":
+        "OpenRGB open (only one instance) with the SDK server started. Choose the whole device or "
+        "its single zones (e.g. the motherboard ARGB headers): not both.",
+    "Collega {kind}": "Connect {kind}", "Indirizzo": "Address", "COLLEGA": "CONNECT",
+    "AGGIUNGI SELEZIONATE": "ADD SELECTED",
+    "inserisci l'indirizzo": "enter the address",
+    "Premi ora il pulsante sul Bridge Hue…": "Press the button on the Hue Bridge now…",
+    "In attesa del Nanoleaf…": "Waiting for the Nanoleaf…",
+    "Premi ora il pulsante d'azione sotto l'hub DIRIGERA…": "Press the action button under the DIRIGERA hub now…",
+    "abbinamento non riuscito (pulsante non premuto in tempo?)": "pairing failed (button not pressed in time?)",
+    "Errore: {e}": "Error: {e}", "  (solo bianco)": "  (white only)",
+    "Collegato. Trovate {n} luci: scegli quali usare.": "Connected. Found {n} lights: choose which ones to use.",
+    "Collegato, ma non ho trovato luci.": "Connected, but no lights were found.",
+    "Aggiunte {n} luci.": "Added {n} lights.",
+
+    # --- diagnostica
+    "Diagnostica periferiche PC": "PC device diagnostics", "> controllo in corso…\n": "> checking…\n",
+    "Diagnostica copiata negli appunti.": "Diagnostics copied to the clipboard.", "COPIA TESTO": "COPY TEXT",
+    "Errore diagnostica: {e}": "Diagnostics error: {e}",
+
+    # --- finestra principale
+    "▶  AVVIA": "▶  START", "■  FERMA": "■  STOP", "> pronto": "> ready", "Diagnostica PC": "PC diagnostics",
+    "  {app}  ·  un progetto di ": "  {app}  ·  a project by ", "Lingua": "Language",
+    "Intensità generale": "Master intensity",
+    "Alza o abbassa tutte le luci insieme (vale anche per Musica, Lavoro e Relax).":
+        "Raises or lowers all lights together (also applies to Music, Work and Relax).",
+    "Saturazione": "Saturation",
+    "1.0 = colori come sullo schermo. Più alto = più vivi.": "1.0 = colors as on screen. Higher = more vivid.",
+    "Correzione colore LED": "LED color correction",
+    "Luci troppo chiare/slavate → alza; troppo cupe → abbassa.": "Lights too pale/washed out → raise; too dark → lower.",
+    "Soglia nero": "Black threshold",
+    "Sotto questa luminosità lo schermo è considerato nero.": "Below this brightness the screen counts as black.",
+    "FPS cattura": "Capture FPS", "Quante volte al secondo viene letto lo schermo.": "How many times per second the screen is read.",
+    "Prestazioni": "Performance",
+    "Leggera: per PC poco potenti o portatili (max 15 aggiornamenti/s). Bilanciata: consigliata. "
+    "Massima: reazione più rapida, usa più CPU. In tutti i casi, quando lo schermo è fermo l'app "
+    "rallenta da sola.":
+        "Light: for low-end PCs and laptops (max 15 updates/s). Balanced: recommended. "
+        "Maximum: fastest reaction, uses more CPU. In every mode the app slows down by itself "
+        "when the screen is still.",
+    "💼 Lavoro e 🌙 Relax fermano gli effetti e accendono una luce fissa. "
+    "2700 K = calda · 4000 K = neutra · 6500 K = fredda.":
+        "💼 Work and 🌙 Relax stop the effects and turn on a steady light. "
+        "2700 K = warm · 4000 K = neutral · 6500 K = cool.",
+    "Lavoro · tonalità (K)": "Work · color temp (K)", "Lavoro · intensità": "Work · intensity",
+    "Relax · tonalità (K)": "Relax · color temp (K)", "Relax · intensità": "Relax · intensity",
+    "Barre Govee": "Govee bars",
+    "Regola le luci come ti piace, poi salvale come profilo personale. "
+    "I profili pronti (Cinema, Gaming…) restano sempre disponibili in alto.":
+        "Set the lights the way you like, then save them as a personal profile. "
+        "The built-in profiles (Cinema, Gaming…) are always available at the top.",
+    "SALVA ATTUALE": "SAVE CURRENT", "Elimina": "Delete",
+    "Le luci seguono l'audio che esce dal PC (Spotify, YouTube, giochi): pulsano sui bassi e cambiano "
+    "colore a ritmo. Non serve il microfono.":
+        "Lights follow the audio coming out of your PC (Spotify, YouTube, games): they pulse on the bass "
+        "and change color to the beat. No microphone needed.",
+    "COLORI": "COLORS", "Sensibilità": "Sensitivity",
+    "Più alta = reagisce anche a volume basso e a più colpi.": "Higher = reacts even at low volume and to more beats.",
+    "Velocità colori": "Color speed", "Lampo sui bassi": "Flash on bass",
+    "Nessuna luce.\nPremi 🔍 per cercarle o + per aggiungerne una.":
+        "No lights yet.\nPress 🔍 to search for them or + to add one.",
+    "Profilo personale «{name}».": "Personal profile «{name}».",
+    "{name}: luce fissa {k} K al {b}%.": "{name}: steady light {k} K at {b}%.",
+    "luce fissa {k} K al {b}%.": "steady light {k} K at {b}%.",
+    "Nome del profilo:": "Profile name:", "Salva profilo": "Save profile",
+    "Questo nome è già usato da un profilo pronto: scegline un altro.":
+        "This name is already used by a built-in profile: choose another one.",
+    "Profilo «{name}» salvato.": "Profile «{name}» saved.",
+    "Scegli prima un tuo profilo dal menu.": "First choose one of your profiles from the menu.",
+    "Profilo «{name}» eliminato.": "Profile «{name}» deleted.",
+    "Ricerca luci in corso (circa 10 secondi)…": "Searching for lights (about 10 seconds)…",
+    "Errore ricerca: {e}": "Search error: {e}", "nessuna rete": "no network",
+    "Trovate {n} luci ({added} nuove) · reti: {nets}": "Found {n} lights ({added} new) · networks: {nets}",
+    " · da collegare con «AGGIUNGI»: ": " · connect with «ADD»: ",
+    " · nessuna risposta: controlla firewall (rete Privata) e le opzioni LAN nelle app.":
+        " · no answer: check the firewall (Private network) and the LAN options in the apps.",
+    "fermo": "stopped", "musica": "music", "schermo": "screen",
+    "{profile} · sync {what} · {fps} agg/s": "{profile} · sync {what} · {fps} upd/s",
+    " · risparmio (schermo fermo)": " · power saving (still screen)",
+    " · ⚠ non raggiungibili: {who}": " · ⚠ unreachable: {who}",
+    "La lingua cambia al riavvio: riapro OpenAmbient…": "Language changes on restart: reopening OpenAmbient…",
+
+    # --- motore (core)
+    "Fermo": "Stopped", "Errore": "Error",
+    "Errore: manca il pacchetto 'mss' (pip install mss)": "Error: the 'mss' package is missing (pip install mss)",
+    "Errore: audio non disponibile ({e})": "Error: audio not available ({e})",
+    "Porta 4002 occupata: chiudi Govee Desktop (anche dalla barra delle icone) e riprova.":
+        "Port 4002 is busy: close Govee Desktop (also from the system tray) and try again.",
+    "Modello plafoniera: {model} · guarda quando si accende la luce centrale…":
+        "Ceiling light model: {model} · watch when the center light turns on…",
+    "Prova 1/4 · solo anello (rosso)": "Test 1/4 · ring only (red)",
+    "Prova 2/4 · canale freddo": "Test 2/4 · cold channel",
+    "Prova 3/4 · canale caldo": "Test 3/4 · warm channel",
+    "Prova 4/4 · due zone (ratio)": "Test 4/4 · two zones (ratio)",
+    "Fatto: scegli in «Luce centrale» il metodo con cui si è accesa (2, 3 o 4).":
+        "Done: in «Center light» choose the method that turned it on (2, 3 or 4).",
+
+    # --- marche (brands)
+    " · non è in modalità Direct: in OpenRGB selezionalo e scegli Mode → Direct":
+        " · not in Direct mode: select it in OpenRGB and choose Mode → Direct",
+    " · ATTENZIONE: 0 LED configurati. In OpenRGB scegli la zona (es. «Aura Addressable 1»), "
+    "premi Edit Device / Resize e inserisci il numero di LED, poi riavvia OpenAmbient":
+        " · WARNING: 0 LEDs configured. In OpenRGB pick the zone (e.g. «Aura Addressable 1»), "
+        "press Edit Device / Resize and enter the number of LEDs, then restart OpenAmbient",
+    "connessione inattesa": "unexpected connection", "Hub IKEA DIRIGERA": "IKEA DIRIGERA hub",
+    "OpenRGB: dispositivo «{name}» non trovato": "OpenRGB: device «{name}» not found",
+
+    # --- periferiche PC (pcsdk)
+    "Mouse Razer": "Razer mouse", "Tastiera Razer": "Razer keyboard", "Tappetino Razer": "Razer mousepad",
+    "Cuffie Razer": "Razer headset", "Chroma Link (altri dispositivi)": "Chroma Link (other devices)",
+    "Keypad Razer": "Razer keypad", "Tappetino": "Mousepad", "Cuffie": "Headset", "Ventole": "Fans",
+    "Controller LED": "LED controller", "Dissipatore": "Cooler", "Scheda madre": "Motherboard",
+    "Dispositivo": "Device", "ARGB (ventole Lian Li / strisce)": "ARGB (Lian Li fans / strips)",
+    "Logitech G (mouse e tastiera)": "Logitech G (mouse and keyboard)",
+    "ASUS Aura non disponibile ({e})": "ASUS Aura not available ({e})",
+    "Razer Chroma non disponibile ({e}). Serve Razer Synapse aperto.":
+        "Razer Chroma not available ({e}). Razer Synapse must be open.",
+    "Logitech non disponibile ({e}). Serve Logitech G HUB installato e aperto.":
+        "Logitech not available ({e}). Logitech G HUB must be installed and open.",
+    "Corsair non disponibile ({e})": "Corsair not available ({e})",
+    "Armoury Crate non espone dispositivi al kit Aura · ": "Armoury Crate does not expose devices to the Aura SDK · ",
+    "SDK LED di G HUB non trovato": "G HUB LED SDK not found",
+    "G HUB non risponde (è aperto?)": "G HUB is not responding (is it open?)",
+    "iCUE non risponde: deve essere aperto, con Impostazioni → «Abilita SDK» attivo":
+        "iCUE is not responding: it must be open, with Settings → «Enable SDK» on",
+    "Amministratore: n/d": "Administrator: n/a", "sì": "yes", "no": "no",
+    "  componente aura.sdk.1: registrato": "  aura.sdk.1 component: registered",
+    "  componente aura.sdk.1: NON registrato → Armoury Crate: installa «Aura Sync» e riavvia":
+        "  aura.sdk.1 component: NOT registered → Armoury Crate: install «Aura Sync» and restart",
+    "  pywin32: MANCA ({e}) → riavvia avvia.bat": "  pywin32: MISSING ({e}) → run avvia.bat again",
+    "  Chroma SDK: in ascolto": "  Chroma SDK: listening",
+    "  Chroma SDK: non risponde (Synapse chiuso o non installato)":
+        "  Chroma SDK: not responding (Synapse closed or not installed)",
+    "  SDK LED: {p}": "  LED SDK: {p}", "non trovato (G HUB non installato?)": "not found (G HUB not installed?)",
+    "  pacchetto cuesdk: ok": "  cuesdk package: ok",
+    "  server SDK: attivo": "  SDK server: running", "  server SDK: non attivo (facoltativo)":
+        "  SDK server: not running (optional)",
+    "  {dev}: modalità «{mode}» · Direct {state}": "  {dev}: mode «{mode}» · Direct {state}",
+    "disponibile": "available", "NON disponibile": "NOT available",
+    "  errore lettura dispositivi: {e}": "  error reading devices: {e}",
+    "  dispositivo illeggibile: {e}": "  unreadable device: {e}",
+}
+EN.update({
+    "componente Aura SDK non registrato: in Armoury Crate installa/aggiorna «Aura Sync» e riavvia il PC ({e})":
+        "Aura SDK component not registered: in Armoury Crate install/update «Aura Sync» and restart the PC ({e})",
+    "Amministratore: {v}": "Administrator: {v}",
+    "  trovato: {name} ({n} LED)": "  found: {name} ({n} LEDs)",
+    "  errore: {e}": "  error: {e}",
+    "sconosciuto": "unknown",
+    "modalità OpenRGB «{m}» · {n} LED{extra}{hint}": "OpenRGB mode «{m}» · {n} LEDs{extra}{hint}",
+    " · errore: {e}": " · error: {e}",
+    "{name} (tutto, {n} LED)": "{name} (all, {n} LEDs)",
+})

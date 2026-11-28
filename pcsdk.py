@@ -9,6 +9,7 @@ Ognuno richiede che il software del produttore sia installato e in esecuzione.
 """
 from __future__ import annotations
 
+from i18n import t
 import ctypes
 import json
 import os
@@ -102,7 +103,7 @@ class AuraBackend:
         self.w.ready.wait(25)
         if self.w.error:
             AuraBackend._inst = None
-            raise OSError(f"ASUS Aura non disponibile ({self.w.error})")
+            raise OSError(t("ASUS Aura non disponibile ({e})", e=self.w.error))
 
     # tipi del kit Aura: 0 = tutti; poi scheda madre, strisce/ARGB della scheda madre, GPU, RAM, ecc.
     AURA_TYPES = [0, 0x00010000, 0x00011000, 0x00012000, 0x00020000, 0x00070000, 0x00080000, 0x00090000]
@@ -135,8 +136,8 @@ class AuraBackend:
         try:
             self.sdk = win32com.client.dynamic.Dispatch("aura.sdk.1")
         except Exception as e:  # noqa: BLE001
-            raise OSError("componente Aura SDK non registrato: in Armoury Crate installa/aggiorna "
-                          f"«Aura Sync» e riavvia il PC ({e})") from e
+            raise OSError(t("componente Aura SDK non registrato: in Armoury Crate installa/aggiorna "
+                            "«Aura Sync» e riavvia il PC ({e})", e=e)) from e
         for attempt in range(4):                 # Armoury Crate a volte impiega qualche secondo a rispondere
             try:
                 self.sdk.SwitchMode()            # prende il controllo dei LED
@@ -144,30 +145,30 @@ class AuraBackend:
                 self.debug.append(f"SwitchMode: {e}")
             time.sleep(1.0 + attempt)
             seen = set()
-            for t in self.AURA_TYPES:
+            for typ in self.AURA_TYPES:
                 try:
-                    devs = self._iter(self.sdk.Enumerate(t))
+                    devs = self._iter(self.sdk.Enumerate(typ))
                 except Exception as e:  # noqa: BLE001
-                    self.debug.append(f"Enumerate(0x{t:X}): {e}")
+                    self.debug.append(f"Enumerate(0x{typ:X}): {e}")
                     continue
-                self.debug.append(f"tentativo {attempt + 1} · Enumerate(0x{t:X}) → {len(devs)}")
+                self.debug.append(f"#{attempt + 1} · Enumerate(0x{typ:X}) → {len(devs)}")
                 for d in devs:
                     try:
                         name = str(d.Name)
                         n_led = int(d.Lights.Count)
                     except Exception as e:  # noqa: BLE001
-                        self.debug.append(f"  dispositivo illeggibile: {e}")
+                        self.debug.append(t("  dispositivo illeggibile: {e}", e=e))
                         continue
                     sig = (name, n_led)
                     if sig in seen:
                         continue
                     seen.add(sig)
                     self.devs[f"{name}#{len(self.devs)}"] = d
-                if t == 0 and devs:
+                if typ == 0 and devs:
                     break
             if self.devs:
                 return
-        raise OSError("Armoury Crate non espone dispositivi al kit Aura · " + " | ".join(self.debug[-6:]))
+        raise OSError(t("Armoury Crate non espone dispositivi al kit Aura · ") + " | ".join(self.debug[-6:]))
 
     @staticmethod
     def _light(lights, i):
@@ -244,7 +245,7 @@ class RazerBackend:
         self.w = _Worker(self._init)
         self.w.ready.wait(10)
         if self.w.error:
-            raise OSError(f"Razer Chroma non disponibile ({self.w.error}). Serve Razer Synapse aperto.")
+            raise OSError(t("Razer Chroma non disponibile ({e}). Serve Razer Synapse aperto.", e=self.w.error))
         threading.Thread(target=self._heartbeat, daemon=True).start()
 
     @staticmethod
@@ -357,12 +358,12 @@ class LogitechBackend:
         self.w.ready.wait(10)
         if self.w.error:
             LogitechBackend._inst = None
-            raise OSError(f"Logitech non disponibile ({self.w.error}). Serve Logitech G HUB installato e aperto.")
+            raise OSError(t("Logitech non disponibile ({e}). Serve Logitech G HUB installato e aperto.", e=self.w.error))
 
     def _init(self):
         path = _logitech_dll_path()
         if not path:
-            raise OSError("SDK LED di G HUB non trovato")
+            raise OSError(t("SDK LED di G HUB non trovato"))
         self.lib = ctypes.CDLL(path)
         ok = False
         try:
@@ -372,7 +373,7 @@ class LogitechBackend:
         if not ok:
             ok = self.lib.LogiLedInit()
         if not ok:
-            raise OSError("G HUB non risponde (è aperto?)")
+            raise OSError(t("G HUB non risponde (è aperto?)"))
         time.sleep(0.5)
         try:
             self.lib.LogiLedSetTargetDevice(0x7)     # tutti: monocolore, RGB, per-tasto
@@ -446,7 +447,7 @@ class CorsairBackend:
         self.w.ready.wait(12)
         if self.w.error:
             CorsairBackend._inst = None
-            raise OSError(f"Corsair non disponibile ({self.w.error})")
+            raise OSError(t("Corsair non disponibile ({e})", e=self.w.error))
 
     def _init(self):
         from cuesdk import CorsairDeviceFilter, CorsairDeviceType, CueSdk
@@ -456,7 +457,7 @@ class CorsairBackend:
                                                        else evt.state) == 6 else None   # 6 = CSS_Connected
         self.sdk.connect(self._cb)
         if not connected.wait(8):
-            raise OSError("iCUE non risponde: deve essere aperto, con Impostazioni → «Abilita SDK» attivo")
+            raise OSError(t("iCUE non risponde: deve essere aperto, con Impostazioni → «Abilita SDK» attivo"))
         devs, err = self.sdk.get_devices(CorsairDeviceFilter(device_type_mask=CorsairDeviceType.CDT_All))
         for d in devs or []:
             self.devs[d.device_id] = d
@@ -468,8 +469,8 @@ class CorsairBackend:
         def run():
             out = []
             for did, d in self.devs.items():
-                t = CORSAIR_TYPES.get(int(d.type.value if hasattr(d.type, "value") else d.type), "Dispositivo")
-                out.append((did, f"Corsair · {t} · {d.model}", len(self.leds.get(did, []))))
+                typ = CORSAIR_TYPES.get(int(d.type.value if hasattr(d.type, "value") else d.type), "Dispositivo")
+                out.append((did, f"Corsair · {t(typ)} · {d.model}", len(self.leds.get(did, []))))
             return out
         return self.w.call(run)
 
@@ -509,18 +510,18 @@ def list_devices(kind):
     if kind == "asus":
         out = []
         for key, name, n in AuraBackend.get().names():
-            nice = {"Mainboard": "Scheda madre", "Mainboard_Master": "Scheda madre", "GPU": "Scheda video",
-                    "VGA": "Scheda video", "DRAM": "RAM"}.get(
-                name, name.replace("AddressableStrip", "ARGB (ventole Lian Li / strisce)"))
+            nice = {"Mainboard": t("Scheda madre"), "Mainboard_Master": t("Scheda madre"), "GPU": t("Scheda video"),
+                    "VGA": t("Scheda video"), "DRAM": "RAM"}.get(
+                name, name.replace("AddressableStrip", t("ARGB (ventole Lian Li / strisce)")))
             out.append({"light_id": key, "name": f"ASUS · {nice} ({n} LED)", "color": True})
         return out
     if kind == "razer":
         RazerBackend.get()                     # verifica che Synapse risponda
-        return [{"light_id": t, "name": n, "color": True} for t, n in RAZER_TYPES.items()
-                if t in ("mouse", "keyboard", "mousepad", "headset", "chromalink")]
+        return [{"light_id": key, "name": t(n), "color": True} for key, n in RAZER_TYPES.items()
+                if key in ("mouse", "keyboard", "mousepad", "headset", "chromalink")]
     if kind == "logitech":
         LogitechBackend.get()
-        return [{"light_id": "all", "name": "Logitech G (mouse e tastiera)", "color": True}]
+        return [{"light_id": "all", "name": t("Logitech G (mouse e tastiera)"), "color": True}]
     if kind == "corsair":
         items = CorsairBackend.get().names()
         seen = {}
@@ -571,52 +572,52 @@ def diagnostics() -> str:
     import sys
     out = [f"Python {sys.version.split()[0]} · {platform.platform()}"]
     try:
-        out.append(f"Amministratore: {'sì' if ctypes.windll.shell32.IsUserAnAdmin() else 'no'}")
+        out.append(t("Amministratore: {v}", v=t("sì") if ctypes.windll.shell32.IsUserAnAdmin() else "no"))
     except Exception:  # noqa: BLE001
-        out.append("Amministratore: n/d")
+        out.append(t("Amministratore: n/d"))
 
     out.append("\n— ASUS Aura (Armoury Crate)")
     try:
         import win32com.client  # noqa: F401
         out.append("  pywin32: ok")
     except Exception as e:  # noqa: BLE001
-        out.append(f"  pywin32: MANCA ({e}) → riavvia avvia.bat")
+        out.append(t("  pywin32: MANCA ({e}) → riavvia avvia.bat", e=e))
     try:
         import winreg
         winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"aura.sdk.1").Close()
-        out.append("  componente aura.sdk.1: registrato")
+        out.append(t("  componente aura.sdk.1: registrato"))
     except Exception:  # noqa: BLE001
-        out.append("  componente aura.sdk.1: NON registrato → Armoury Crate: installa «Aura Sync» e riavvia")
+        out.append(t("  componente aura.sdk.1: NON registrato → Armoury Crate: installa «Aura Sync» e riavvia"))
     try:
         for key, name, n in AuraBackend.get().names():
-            out.append(f"  trovato: {name} ({n} LED)")
+            out.append(t("  trovato: {name} ({n} LED)", name=name, n=n))
     except Exception as e:  # noqa: BLE001
-        out.append(f"  errore: {e}")
+        out.append(t("  errore: {e}", e=e))
 
     out.append("\n— Razer (Synapse)")
     try:
         with socket.create_connection(("127.0.0.1", 54235), timeout=0.5):
-            out.append("  Chroma SDK: in ascolto")
+            out.append(t("  Chroma SDK: in ascolto"))
     except OSError:
-        out.append("  Chroma SDK: non risponde (Synapse chiuso o non installato)")
+        out.append(t("  Chroma SDK: non risponde (Synapse chiuso o non installato)"))
 
     out.append("\n— Logitech (G HUB)")
     p = _logitech_dll_path()
-    out.append(f"  SDK LED: {p or 'non trovato (G HUB non installato?)'}")
+    out.append(t("  SDK LED: {p}", p=p or t("non trovato (G HUB non installato?)")))
 
     out.append("\n— Corsair (iCUE)")
     try:
         import cuesdk  # noqa: F401
-        out.append("  pacchetto cuesdk: ok")
+        out.append(t("  pacchetto cuesdk: ok"))
         for did, name, n in CorsairBackend.get().names():
-            out.append(f"  trovato: {name} ({n} LED)")
+            out.append(t("  trovato: {name} ({n} LED)", name=name, n=n))
     except Exception as e:  # noqa: BLE001
-        out.append(f"  errore: {e}")
+        out.append(t("  errore: {e}", e=e))
 
     out.append("\n— OpenRGB")
     try:
         with socket.create_connection(("127.0.0.1", 6742), timeout=0.5):
-            out.append("  server SDK: attivo")
+            out.append(t("  server SDK: attivo"))
         import brands
         cli = brands._orgb_client("127.0.0.1")
         with brands._ORGB["lock"]:
@@ -628,10 +629,10 @@ def diagnostics() -> str:
                 except Exception:  # noqa: BLE001
                     mode, has_direct = "?", False
                 zones = ", ".join(f"{z.name}={len(z.leds)}" for z in d.zones)
-                out.append(f"  {d.name}: modalità «{mode}» · Direct {'disponibile' if has_direct else 'NON disponibile'}"
-                           f" · zone: {zones}")
+                out.append(t("  {dev}: modalità «{mode}» · Direct {state}", dev=d.name, mode=mode,
+                             state=t("disponibile") if has_direct else t("NON disponibile")) + f" · zones: {zones}")
     except OSError:
-        out.append("  server SDK: non attivo (facoltativo)")
+        out.append(t("  server SDK: non attivo (facoltativo)"))
     except Exception as e:  # noqa: BLE001
-        out.append(f"  errore lettura dispositivi: {e}")
+        out.append(t("  errore lettura dispositivi: {e}", e=e))
     return "\n".join(out)
