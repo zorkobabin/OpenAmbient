@@ -20,7 +20,9 @@ import time
 
 from i18n import t
 
-NAME_PREFIXES = ("ELK-", "ELK~", "BLEDOM", "MELK", "LEDBLE", "LED LIGHT STRIP", "XSL-", "LEDNETWF", "LOTUS")
+NAME_PREFIXES = ("ELK-", "ELK~", "BLEDOM", "BLEDOB", "BLED", "MELK", "LEDBLE", "LED LIGHT STRIP", "XSL-",
+                 "LEDNETWF", "LOTUS")
+STRIP_SERVICES = ("0000fff0", "0000ffe0", "0000ffd0", "0000ffd5")   # servizi tipici di questi controller
 WRITE_UUIDS = ["0000fff3-0000-1000-8000-00805f9b34fb", "0000ffe1-0000-1000-8000-00805f9b34fb",
                "0000ffd9-0000-1000-8000-00805f9b34fb", "0000ffe9-0000-1000-8000-00805f9b34fb",
                "0000ff01-0000-1000-8000-00805f9b34fb"]
@@ -41,7 +43,13 @@ def cmd_brightness(level: int) -> bytes:
 
 
 def is_strip_name(name: str) -> bool:
-    return bool(name) and name.upper().startswith(NAME_PREFIXES)
+    n = (name or "").upper()
+    return bool(n) and (n.startswith(NAME_PREFIXES) or "BLEDO" in n)
+
+
+def looks_like_strip(name: str, services=()) -> bool:
+    """Riconosce la striscia dal nome o, se il nome è sconosciuto, dal servizio Bluetooth che pubblica."""
+    return is_strip_name(name) or any(str(u).lower().startswith(STRIP_SERVICES) for u in services or ())
 
 
 # --------------------------------------------------------------------------- ciclo asyncio condiviso
@@ -69,11 +77,12 @@ def scan(timeout: float = 6.0) -> list[dict]:
     from bleak import BleakScanner
 
     async def go():
-        devs = await BleakScanner.discover(timeout=timeout)
+        devs = await BleakScanner.discover(timeout=timeout, return_adv=True)
         out = []
-        for d in devs:
-            if is_strip_name(d.name or ""):
-                out.append({"light_id": d.address, "name": f"{d.name} ({d.address[-5:]})", "color": True})
+        for d, adv in devs.values():
+            name = d.name or adv.local_name or ""
+            if looks_like_strip(name, adv.service_uuids):
+                out.append({"light_id": d.address, "name": f"{name or 'LED BLE'} ({d.address[-5:]})", "color": True})
         return out
     return _Loop.run(go(), timeout + 10)
 
@@ -261,7 +270,8 @@ def diagnose(addresses: list[str]) -> str:
             return
         wanted = {a.upper() for a in addresses}
         strips = [(d, adv) for d, adv in devs.values()
-                  if is_strip_name(d.name or adv.local_name or "") or d.address.upper() in wanted]
+                  if looks_like_strip(d.name or adv.local_name or "", adv.service_uuids)
+                  or d.address.upper() in wanted]
         out.append(f"  dispositivi Bluetooth visti: {len(devs)} · strisce riconosciute: {len(strips)}")
         for d, adv in sorted(devs.values(), key=lambda x: -(x[1].rssi or -999)):
             mark = "★" if (d, adv) in strips else " "
