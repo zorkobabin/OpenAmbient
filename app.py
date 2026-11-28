@@ -15,7 +15,7 @@ import core
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.1"
+APP_VERSION = "1.2"
 AUTHOR = "Zoran Pavlovic"
 
 # ----------------------------------------------------------------------------- tema neon
@@ -276,6 +276,15 @@ class DeviceCard(ctk.CTkFrame):
                    help_text=t("Già impostato bene dai profili: di solito non serve toccarlo.")))
         add(neon_switch(a, t("Luminosità segue schermo/musica"), dev.dynamic_brightness,
                         lambda v: self._set("dynamic_brightness", v)))
+        ctk.CTkLabel(a, text=t("BILANCIAMENTO COLORE"), text_color=MUTED, font=font(10, "bold", mono=True),
+                     anchor="w").grid(row=r, column=0, sticky="w", padx=12, pady=(10, 0))
+        r += 1
+        for key, lbl, col in (("wb_r", t("Rosso"), "#ff3b3b"), ("wb_g", t("Verde"), "#39ff88"),
+                              ("wb_b", t("Blu"), "#3b8bff")):
+            add(Slider(a, lbl, 40, 100, getattr(dev, key), lambda v, k=key: self._set(k, int(v)), 60, color=col))
+        add(hint(a, t("Ogni marca di LED ha la sua tinta. Apri «Test colori» (scheda Schermo): se il bianco della "
+                      "luce tira al blu abbassa il Blu, se tira al verde abbassa il Verde, finché assomiglia allo "
+                      "schermo."), 10, wrap=540))
 
         if dev.kind == "wiz":
             box = ctk.CTkFrame(a, fg_color="transparent")
@@ -305,7 +314,7 @@ class DeviceCard(ctk.CTkFrame):
             neon_switch(seg, t("Inverti"), dev.reverse, lambda v: self._set("reverse", v), MAGENTA).pack(side="left", padx=6)
             add(seg)
             add(hint(a, t("Divide lo schermo in N parti: verticale = dall'alto in basso, orizzontale = da sinistra a "
-                        "destra. «Inverti» ribalta l'ordine se il colore scorre al contrario."), 10))
+                        "destra. «Inverti» ribalta l'ordine se il colore scorre al contrario."), 10, wrap=540))
 
         bottom = ctk.CTkFrame(a, fg_color="transparent")
         ctk.CTkButton(bottom, text=t("Rimuovi luce"), width=110, height=26, corner_radius=6, fg_color="transparent",
@@ -703,6 +712,63 @@ class DiagDialog(Dialog):
         threading.Thread(target=run, daemon=True).start()
 
 
+class ColorTest(ctk.CTkToplevel):
+    COLORS = [("Rosso", (255, 0, 0)), ("Arancione", (255, 110, 0)), ("Giallo", (255, 220, 0)),
+              ("Verde", (0, 255, 0)), ("Ciano", (0, 230, 255)), ("Blu", (0, 40, 255)),
+              ("Viola", (140, 0, 255)), ("Magenta", (255, 0, 200)), ("Bianco", (255, 255, 255))]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app, self.i = app, 0
+        x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
+        try:
+            import mss
+            with mss.mss() as sct:
+                mons = sct.monitors
+                m = mons[app.cfg.monitor] if 0 < app.cfg.monitor < len(mons) else mons[1]
+                x, y, w, h = m["left"], m["top"], m["width"], m["height"]
+        except Exception:  # noqa: BLE001
+            pass
+        self.overrideredirect(True)
+        self.geometry(f"{w}x{h}+{x}+{y}")
+        self.attributes("-topmost", True)
+        self.lbl = ctk.CTkLabel(self, text="", font=font(22, "bold", mono=True))
+        self.lbl.place(relx=0.5, rely=0.5, anchor="center")
+        hint_ = ctk.CTkLabel(self, text=t("Clic o Esc per chiudere · spazio = colore successivo"),
+                             font=font(12, mono=True), text_color="#000000", fg_color="transparent")
+        hint_.place(relx=0.5, rely=0.56, anchor="center")
+        self.hint_lbl = hint_
+        for w_ in (self, self.lbl, hint_):
+            w_.bind("<Button-1>", lambda e: self.close())
+        self.bind("<Escape>", lambda e: self.close())
+        self.bind("<space>", lambda e: self.next(manual=True))
+        self.focus_force()
+        if not app.engine.running and app.cfg.mode == "schermo":
+            app.start_engine()
+        self.job = None
+        self.show()
+
+    def show(self):
+        name, rgb = self.COLORS[self.i]
+        c = hexcolor(rgb)
+        self.configure(fg_color=c)
+        txt = "#000000" if sum(rgb) > 380 else "#ffffff"
+        self.lbl.configure(text=t(name).upper(), fg_color=c, text_color=txt)
+        self.hint_lbl.configure(fg_color=c, text_color=txt)
+        self.job = self.after(3000, self.next)
+
+    def next(self, manual=False):
+        if self.job:
+            self.after_cancel(self.job)
+        self.i = (self.i + 1) % len(self.COLORS)
+        self.show()
+
+    def close(self):
+        if self.job:
+            self.after_cancel(self.job)
+        self.destroy()
+
+
 # ============================================================================ finestra principale
 
 class App(ctk.CTk):
@@ -855,6 +921,22 @@ class App(ctk.CTk):
         hint(tab, t("Leggera: per PC poco potenti o portatili (max 15 aggiornamenti/s). Bilanciata: consigliata. "
                   "Massima: reazione più rapida, usa più CPU. In tutti i casi, quando lo schermo è fermo l'app "
                   "rallenta da sola."), 10).grid(row=len(items) + 2, column=0, sticky="w", padx=12)
+        crow = ctk.CTkFrame(tab, fg_color="transparent")
+        crow.grid(row=len(items) + 3, column=0, sticky="w", padx=10, pady=(14, 0))
+        ctk.CTkLabel(crow, text=t("Metodo colore"), width=160, anchor="w", text_color=TEXT, font=font(12)).pack(
+            side="left")
+        to_meth = {t("Dominante (preciso)"): "dominante", t("Media"): "media"}
+        cm = ctk.CTkSegmentedButton(crow, values=list(to_meth), command=lambda v: self._gset("color_method", to_meth[v]),
+                                    selected_color=dim(CYAN, 0.45), selected_hover_color=dim(CYAN, 0.6),
+                                    unselected_color=PANEL, unselected_hover_color=CARD_HI, fg_color=PANEL,
+                                    text_color=TEXT, font=font(12))
+        cm.set(t("Media") if c.color_method == "media" else t("Dominante (preciso)"))
+        cm.pack(side="left", padx=8)
+        neon_button(crow, t("TEST COLORI"), self.color_test, MAGENTA, 130, 30).pack(side="left", padx=12)
+        hint(tab, t("Dominante: ogni luce prende il colore che prevale nella sua zona (un cielo blu con un dettaglio "
+                    "arancione resta blu). Media: mescola tutti i colori della zona, più morbido ma può creare tinte "
+                    "che sullo schermo non ci sono. «Test colori» mostra colori puri a tutto schermo per confrontare "
+                    "luci e monitor."), 10).grid(row=len(items) + 4, column=0, sticky="w", padx=12)
         mrow = ctk.CTkFrame(tab, fg_color="transparent")
         mrow.grid(row=len(items), column=0, sticky="w", padx=10, pady=(12, 0))
         ctk.CTkLabel(mrow, text="Monitor", width=160, anchor="w", text_color=TEXT, font=font(12)).pack(side="left")
@@ -1195,6 +1277,10 @@ class App(ctk.CTk):
             self.stop_engine()
             self.set_status(self.engine.status)
         self.after(100, self.tick)
+
+    def color_test(self):
+        """Colori puri a tutto schermo sul monitor catturato: per confrontare luci e schermo e regolarle."""
+        ColorTest(self)
 
     def set_language(self, label):
         code = label.lower()

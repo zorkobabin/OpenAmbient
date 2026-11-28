@@ -36,6 +36,15 @@ L'app è in **italiano e inglese**: si sceglie in basso a destra (IT / EN).
 Ogni luce ha la sua icona (lampadina, plafoniera, lampada da terra/tavolo, barra, striscia LED, ventola, RAM,
 mouse, tastiera, scheda video, CPU): cliccando la scheda si apre il menu completo con la scelta dell'icona.
 
+## Precisione dei colori
+- **Metodo colore** (scheda Schermo): *Dominante* (predefinito) prende il colore che prevale nella zona di ogni
+  luce, così una scena blu con un dettaglio arancione resta blu invece di diventare una tinta che sullo schermo non
+  c'è; *Media* mescola tutto, più morbido. Scene bianche e grigie restano bianche invece di diventare colorate.
+- **Zone bordo**: *bordo sinistro/destro/alto/basso* usano solo il 12% esterno dello schermo, come l'Ambilight
+  delle TV: ideali per le luci accanto al monitor (es. il case del PC a destra).
+- **Bilanciamento colore** per ogni luce (Avanzate): guadagno rosso/verde/blu per correggere la tinta dei LED.
+- **Test colori** (scheda Schermo): colori puri a tutto schermo per confrontare luci e monitor.
+
 ## Prestazioni
 In *Schermo → Prestazioni*: **Leggera** (PC poco potenti/portatili), **Bilanciata** (consigliata), **Massima**.
 Quando l'immagine è ferma (desktop, pausa) l'app rallenta da sola per risparmiare CPU.

@@ -36,6 +36,15 @@ The app is in **English and Italian**: switch at the bottom right (IT / EN).
 Every light has its own icon (bulb, ceiling light, floor/desk lamp, light bar, LED strip, fan, RAM, mouse,
 keyboard, graphics card, CPU): click a card to open the full menu and choose the icon.
 
+## Color accuracy
+- **Color method** (Screen tab): *Dominant* (default) takes the color that prevails in each light's zone, so a
+  blue scene with an orange detail stays blue instead of turning into a tint that isn't on screen; *Average*
+  blends everything for a softer look. Near-white and grey scenes stay white instead of being forced into a color.
+- **Edge zones**: *left/right/top/bottom edge* use only the outer 12% of the screen, like a TV Ambilight —
+  ideal for lights placed next to the monitor (e.g. the PC case on the right).
+- **Color balance** per light (Advanced): red/green/blue gains to correct the natural tint of each LED brand.
+- **Color test** (Screen tab): pure colors full screen, to compare lights and monitor side by side.
+
 ## Performance
 In *Screen → Performance*: **Light** (low-end PCs and laptops), **Balanced** (recommended), **Maximum**.
 When the image is still (desktop, paused game) the app slows down by itself to save CPU.

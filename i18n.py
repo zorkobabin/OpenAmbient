@@ -288,3 +288,24 @@ EN.update({
     " · errore: {e}": " · error: {e}",
     "{name} (tutto, {n} LED)": "{name} (all, {n} LEDs)",
 })
+EN.update({
+    "bordo sinistro": "left edge", "bordo destro": "right edge", "bordo alto": "top edge", "bordo basso": "bottom edge",
+    "BILANCIAMENTO COLORE": "COLOR BALANCE", "Rosso": "Red", "Verde": "Green", "Blu": "Blue",
+    "Arancione": "Orange", "Giallo": "Yellow", "Ciano": "Cyan", "Viola": "Purple", "Magenta": "Magenta",
+    "Bianco": "White",
+    "Ogni marca di LED ha la sua tinta. Apri «Test colori» (scheda Schermo): se il bianco della "
+    "luce tira al blu abbassa il Blu, se tira al verde abbassa il Verde, finché assomiglia allo "
+    "schermo.":
+        "Every LED brand has its own tint. Open «Color test» (Screen tab): if the light's white looks bluish "
+        "lower Blue, if it looks greenish lower Green, until it matches the screen.",
+    "Metodo colore": "Color method", "Dominante (preciso)": "Dominant (accurate)", "Media": "Average",
+    "TEST COLORI": "COLOR TEST",
+    "Dominante: ogni luce prende il colore che prevale nella sua zona (un cielo blu con un dettaglio "
+    "arancione resta blu). Media: mescola tutti i colori della zona, più morbido ma può creare tinte "
+    "che sullo schermo non ci sono. «Test colori» mostra colori puri a tutto schermo per confrontare "
+    "luci e monitor.":
+        "Dominant: each light takes the color that prevails in its zone (a blue sky with an orange detail "
+        "stays blue). Average: blends all colors in the zone, smoother but it can create tints that aren't "
+        "on screen. «Color test» shows pure colors full screen to compare lights and monitor.",
+    "Clic o Esc per chiudere · spazio = colore successivo": "Click or Esc to close · space = next color",
+})

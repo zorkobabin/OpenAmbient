@@ -21,7 +21,9 @@ GOVEE_MCAST = ("239.255.255.250", 4001)
 GOVEE_LISTEN_PORT = 4002
 GOVEE_CMD_PORT = 4003
 
-ZONES = ["intero", "sinistra", "destra", "alto", "basso", "centro"]
+ZONES = ["intero", "sinistra", "destra", "alto", "basso", "centro",
+         "bordo sinistro", "bordo destro", "bordo alto", "bordo basso"]
+EDGE = 0.12                       # spessore delle zone "bordo" (12% dello schermo)
 LAYOUTS = ["verticale", "orizzontale"]
 CENTER_MODES = ["spenta", "canale freddo", "canale caldo", "due zone (ratio)"]
 
@@ -53,6 +55,9 @@ class DeviceConfig:
     pastel_white: bool = True       # solo WiZ: usa i LED bianchi per i colori chiari/pastello
     saturation: float = 1.0         # saturazione di questa luce (moltiplica quella generale)
     icon: str = ""                  # icona scelta dall'utente ("" = automatica in base al tipo)
+    wb_r: int = 100                 # bilanciamento colore dei LED di questa luce (guadagno % per canale)
+    wb_g: int = 100
+    wb_b: int = 100
 
     @property
     def uid(self) -> str:
@@ -83,6 +88,7 @@ class AppConfig:
     music_palette: str = "Arcobaleno"   # profilo Musica: combinazione di colori
     perf: str = "Bilanciata"       # prestazioni: Leggera | Bilanciata | Massima
     lang: str = "auto"             # lingua interfaccia: auto | it | en
+    color_method: str = "dominante"  # "dominante" = colore prevalente della zona, "media" = media pesata
     devices: list = field(default_factory=list)
 
     def device_objs(self) -> list[DeviceConfig]:
@@ -470,8 +476,9 @@ def zone_slice(frame: np.ndarray, zone: str) -> np.ndarray:
         return frame[: max(1, h // 4)]
     if zone == "basso":
         return frame[h - max(1, h // 4):]
-    if zone == "centro":
-        return frame[h // 4: h - h // 4 or h, w // 4: w - w // 4 or w]
+    if zone == "centro" or zone.startswith("bordo"):
+        y0, y1, x0, x1 = zone_rect(h, w, zone)
+        return frame[y0:y1, x0:x1]
     return frame
 
 
@@ -494,7 +501,9 @@ def vivid(color: np.ndarray, saturation: float) -> tuple[float, float, float]:
     h, s, v = colorsys.rgb_to_hsv(r, g, b)
     if v < 1e-4:
         return (255.0, 255.0, 255.0)
-    s = min(1.0, s * saturation)
+    # i colori quasi neutri (bianchi, grigi, pelle chiara) restano tenui: niente tinte inventate
+    knee = 0.18
+    s = s if s < knee else min(1.0, knee + (s - knee) * saturation)
     r, g, b = colorsys.hsv_to_rgb(h, s, 1.0)
     return (r * 255.0, g * 255.0, b * 255.0)
 
@@ -504,6 +513,14 @@ def led_correct(rgb, gamma: float) -> np.ndarray:
     (arancio, rosa, viola...) sui LED risultano slavati o con la tinta spostata."""
     c = np.clip(np.asarray(rgb, dtype=np.float32) / 255.0, 0, 1)
     return (c ** max(0.5, gamma)) * 255.0
+
+
+def white_balance(rgb, dev: "DeviceConfig") -> np.ndarray:
+    """Corregge la tinta propria dei LED di una luce (es. bianco che tira al blu): guadagno per canale."""
+    gains = np.array([dev.wb_r, dev.wb_g, dev.wb_b], dtype=np.float32) / 100.0
+    if np.all(gains == 1.0):
+        return np.asarray(rgb, dtype=np.float32)
+    return np.asarray(rgb, dtype=np.float32) * gains
 
 
 def wiz_output(rgb_led, dev: "DeviceConfig"):
@@ -544,8 +561,11 @@ def target_brightness(dev: DeviceConfig, level: float, black: bool, master: int)
 def zone_rect(h: int, w: int, zone: str) -> tuple[int, int, int, int]:
     """Rettangolo (y0, y1, x0, x1) della zona dello schermo (stessi confini di zone_slice)."""
     qh, qw = max(1, h // 4), max(1, w // 4)
+    eh, ew = max(1, round(h * EDGE)), max(1, round(w * EDGE))
     return {"sinistra": (0, h, 0, qw), "destra": (0, h, w - qw, w), "alto": (0, qh, 0, w),
-            "basso": (h - qh, h, 0, w), "centro": (h // 4, h - h // 4 or h, w // 4, w - w // 4 or w)
+            "basso": (h - qh, h, 0, w), "centro": (h // 4, h - h // 4 or h, w // 4, w - w // 4 or w),
+            "bordo sinistro": (0, h, 0, ew), "bordo destro": (0, h, w - ew, w),
+            "bordo alto": (0, eh, 0, w), "bordo basso": (h - eh, h, 0, w),
             }.get(zone, (0, h, 0, w))
 
 
@@ -569,19 +589,53 @@ def segment_rects(rect, n: int, layout: str, reverse: bool):
 
 
 class FrameStats:
-    """Somme cumulative del fotogramma: il colore di qualsiasi zona rettangolare si calcola con 4 letture,
-    qualunque sia la sua grandezza e il numero di luci/zone."""
+    """Somme cumulative del fotogramma: il colore di qualsiasi zona rettangolare si calcola con poche letture,
+    qualunque sia la sua grandezza e il numero di luci/zone.
 
-    def __init__(self, frame: np.ndarray):
+    Due metodi:
+    - "media": media pesata (i pixel saturi e luminosi contano di più);
+    - "dominante": raggruppa i pixel colorati per tinta (12 fasce) e prende la tinta prevalente della zona.
+      Così un'immagine blu con un dettaglio arancione resta blu, invece di diventare un grigio/viola
+      che sullo schermo non c'è."""
+
+    BINS = 12
+
+    def __init__(self, frame: np.ndarray, method: str = "dominante"):
         px = frame.astype(np.float32)
         mx = px.max(axis=2)
         mn = px.min(axis=2)
         sat = (mx - mn) / (mx + 1e-6)
         wgt = 0.05 + sat * (mx / 255.0) ** 2
         self.h, self.w = mx.shape
+        self.method = method
         self.iw = self._integral(wgt)
         self.ic = self._integral(px * wgt[..., None])
         self.im = self._integral(mx)
+        if method == "dominante":
+            # istogramma delle tinte su blocchi di pochi pixel (≈50 colonne): veloce anche a risoluzione alta
+            bs = self.bs = max(2, self.w // 48)
+            bh, bw = -(-self.h // bs), -(-self.w // bs)
+            if bs > 1:
+                pad = np.pad(px, ((0, bh * bs - self.h), (0, bw * bs - self.w), (0, 0)), mode="edge")
+                small = pad.reshape(bh, bs, bw, bs, 3).mean(axis=(1, 3))
+            else:
+                small = px
+            smx, smn = small.max(axis=2), small.min(axis=2)
+            ssat = (smx - smn) / (smx + 1e-6)
+            r, g, b = small[..., 0], small[..., 1], small[..., 2]
+            d = np.maximum(smx - smn, 1e-6)
+            hue = np.where(smx == r, ((g - b) / d) % 6, np.where(smx == g, (b - r) / d + 2, (r - g) / d + 4)) / 6.0
+            colorful = (ssat > 0.2) & (smx > 30)
+            cw = np.where(colorful, ssat * (smx / 255.0) ** 2, 0.0)
+            cell = (np.arange(bh * bw).reshape(bh, bw) * self.BINS
+                    + np.floor(hue * self.BINS).astype(np.int64) % self.BINS).ravel()
+            n = bh * bw * self.BINS
+            wv = cw.ravel()
+            planes = np.stack([np.bincount(cell, weights=wv, minlength=n)] +
+                              [np.bincount(cell, weights=small[..., ch].ravel() * wv, minlength=n) for ch in range(3)],
+                              axis=-1).reshape(bh, bw, self.BINS, 4)
+            self.ib = self._integral(planes)
+            self.icov = self._integral(colorful.astype(np.float32))
 
     @staticmethod
     def _integral(a):
@@ -594,12 +648,38 @@ class FrameStats:
         return ii[y1, x1] - ii[y0, x1] - ii[y1, x0] + ii[y0, x0]
 
     def color(self, rect):
-        y0, y1, x0, x1 = (int(v) for v in rect)
-        y1, x1 = max(y1, y0 + 1), max(x1, x0 + 1)
-        wsum = self._sum(self.iw, y0, y1, x0, x1)
-        c = self._sum(self.ic, y0, y1, x0, x1) / max(wsum, 1e-9)
-        level = self._sum(self.im, y0, y1, x0, x1) / ((y1 - y0) * (x1 - x0)) / 255.0
-        return c.astype(np.float32), float(level)
+        c, lv = self.colors([rect])
+        return c[0], float(lv[0])
+
+    def colors(self, rects):
+        """Colore e luminosità (0-1) di molte zone in un colpo solo (calcolo vettoriale)."""
+        r = np.asarray(rects, dtype=np.int64).reshape(-1, 4)
+        y0, y1, x0, x1 = r[:, 0], np.maximum(r[:, 1], r[:, 0] + 1), r[:, 2], np.maximum(r[:, 3], r[:, 2] + 1)
+        area = ((y1 - y0) * (x1 - x0)).astype(np.float64)
+
+        def S(ii, a0, a1, b0, b1):
+            return ii[a1, b1] - ii[a0, b1] - ii[a1, b0] + ii[a0, b0]
+        wsum = S(self.iw, y0, y1, x0, x1)
+        mean = S(self.ic, y0, y1, x0, x1) / np.maximum(wsum, 1e-9)[:, None]
+        level = S(self.im, y0, y1, x0, x1) / area / 255.0
+        if self.method != "dominante":
+            return mean.astype(np.float32), level
+        bs = self.bs
+        by0, bx0 = y0 // bs, x0 // bs
+        by1, bx1 = np.maximum(-(-y1 // bs), by0 + 1), np.maximum(-(-x1 // bs), bx0 + 1)
+        coverage = S(self.icov, by0, by1, bx0, bx1) / ((by1 - by0) * (bx1 - bx0))   # quota di pixel colorati
+        b = S(self.ib, by0, by1, bx0, bx1)                                         # (N, BINS, 4)
+        w = b[..., 0]
+        near = w + np.roll(w, 1, axis=1) + np.roll(w, -1, axis=1)                   # fascia + vicine (cerchio)
+        k = np.argmax(near, axis=1)
+        idx = np.stack([(k - 1) % self.BINS, k, (k + 1) % self.BINS], axis=1)
+        sel = np.take_along_axis(b, idx[..., None], axis=1).sum(axis=1)            # (N, 4)
+        dom = sel[:, 1:] / np.maximum(sel[:, :1], 1e-9)
+        # zona quasi neutra (bianchi, grigi): resta la media; poco colore: il colore pesa meno
+        mix = np.clip(coverage / 0.15, 0.0, 1.0)
+        mix[coverage < 0.04] = 0.0
+        out = dom * mix[:, None] + mean * (1 - mix[:, None])
+        return out.astype(np.float32), level
 
 
 def segment_regions(region: np.ndarray, n: int, layout: str, reverse: bool) -> list[np.ndarray]:
@@ -898,7 +978,7 @@ class SyncEngine:
             st.segs = seg_t if st.segs is None or st.segs.shape != seg_t.shape else st.segs * a + seg_t * (1 - a)
             st.rgb = st.segs.mean(axis=0)
             if now - st.last_send >= 1.0 / max(1.0, d.max_rate):
-                segs = led_correct(st.segs, cfg.gamma) if st.dev.linear_output else st.segs
+                segs = white_balance(led_correct(st.segs, cfg.gamma) if st.dev.linear_output else st.segs, d)
                 self._safe(st, lambda: st.dev.set_segments(segs, st.bri))
                 st.last_send = now
         else:
@@ -907,7 +987,7 @@ class SyncEngine:
             changed = (st.sent_rgb is None or np.abs(st.rgb - st.sent_rgb).max() > 3
                        or abs(st.bri - st.sent_bri) > 1)
             if due and (changed or now - st.last_send > 2.0):
-                led = led_correct(st.rgb, cfg.gamma) if st.dev.linear_output else st.rgb
+                led = white_balance(led_correct(st.rgb, cfg.gamma) if st.dev.linear_output else st.rgb, d)
                 if isinstance(st.dev, WizLight):
                     out, extra = wiz_output(led, d)
                     self._safe(st, lambda: st.dev.set_color(out, st.bri, extra))
@@ -920,13 +1000,25 @@ class SyncEngine:
         cfg = self.cfg
         now = time.monotonic()
         thr = cfg.black_threshold / 255.0
-        fs = FrameStats(frame)
+        fs = FrameStats(frame, cfg.color_method)
+        # tutte le zone (luci e loro segmenti) calcolate insieme in un'unica operazione
+        plan, rects = [], []
         for st in states:
             d = st.cfg
             if not d.enabled:
                 continue
             rect = zone_rect(fs.h, fs.w, d.zone)
-            color, level = fs.color(rect)
+            segs = (segment_rects(rect, d.segments, d.segment_layout, d.reverse)
+                    if st.dev.supports_segments and st.dev.segment_mode else [])
+            plan.append((st, rect, len(rects), len(segs)))
+            rects.append(rect)
+            rects.extend(segs)
+        if not plan:
+            return
+        all_c, all_l = fs.colors(rects)
+        for st, rect, i0, nseg in plan:
+            d = st.cfg
+            color, level = all_c[i0], float(all_l[i0])
             black = level < thr
             bri_t = target_brightness(d, level, black, cfg.master)
             fallback = dark_rgb(st) if black else None
@@ -935,10 +1027,9 @@ class SyncEngine:
             seg_t = None
             if st.dev.supports_segments and st.dev.segment_mode:
                 parts = []
-                rects = segment_rects(rect, d.segments, d.segment_layout, d.reverse)
-                prev = st.lit_segs if st.lit_segs is not None and len(st.lit_segs) == len(rects) else None
-                for k, r in enumerate(rects):
-                    c, lv = fs.color(r)
+                prev = st.lit_segs if st.lit_segs is not None and len(st.lit_segs) == nseg else None
+                for k in range(nseg):
+                    c, lv = all_c[i0 + 1 + k], float(all_l[i0 + 1 + k])
                     if lv >= thr:
                         parts.append(vivid(c, cfg.saturation * d.saturation))
                     elif d.dark == "spenta":
