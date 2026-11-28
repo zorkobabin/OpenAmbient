@@ -29,7 +29,7 @@ jobs:
         run: >
           pyinstaller --noconfirm --clean --windowed --name OpenAmbient --icon openambient.ico
           --add-data "openambient.ico;." --add-data "openambient.png;." --add-data "icons;icons" --collect-all customtkinter --collect-all openrgb --collect-all cuesdk
-          --collect-all pyaudiowpatch --hidden-import win32com.client --hidden-import pythoncom
+          --collect-all pyaudiowpatch --collect-all bleak --collect-all winrt --hidden-import win32com.client --hidden-import pythoncom
           --hidden-import win32crypt --hidden-import winreg app.py
       - name: Pacchetto portable
         shell: pwsh
@@ -70,13 +70,14 @@ jobs:
           pyinstaller --noconfirm --clean --windowed --name OpenAmbient --icon openambient.icns
           --osx-bundle-identifier ch.zoranpavlovic.openambient
           --add-data "openambient.png:." --add-data "openambient.ico:." --add-data "icons:icons"
-          --collect-all customtkinter --collect-all openrgb --collect-all cuesdk --collect-all sounddevice
+          --collect-all customtkinter --collect-all openrgb --collect-all cuesdk --collect-all sounddevice --collect-all bleak
           --hidden-import keyring.backends.macOS app.py
       - name: Permessi (schermo, microfono) e firma locale
         run: |
           PL=dist/OpenAmbient.app/Contents/Info.plist
           /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'OpenAmbient listens to music to make your lights react (Music profile).'" $PL
           /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'OpenAmbient controls the smart lights on your local network.'" $PL
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'OpenAmbient controls Bluetooth LED strips (Lotus Lantern / ELK-BLEDOM).'" $PL
           /usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType string public.app-category.utilities" $PL
           codesign --force --deep --sign - dist/OpenAmbient.app
       - name: Pacchetto
