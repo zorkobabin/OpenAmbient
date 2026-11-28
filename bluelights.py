@@ -246,7 +246,12 @@ def diagnose(addresses: list[str]) -> str:
         from bleak import BleakClient, BleakScanner
     except ImportError as e:
         return f"  bleak: MANCA ({e}) → riavvia avvia.bat"
-    out = [f"  bleak {getattr(bleak, '__version__', '?')}"]
+    try:
+        from importlib.metadata import version
+        ver = version("bleak")
+    except Exception:  # noqa: BLE001
+        ver = "?"
+    out = [f"  bleak {ver}"]
 
     async def go():
         try:
@@ -254,10 +259,14 @@ def diagnose(addresses: list[str]) -> str:
         except Exception as e:  # noqa: BLE001
             out.append(f"  ricerca Bluetooth fallita: {e!r} (Bluetooth del PC acceso?)")
             return
-        strips = [(d, adv) for d, adv in devs.values() if is_strip_name(d.name or "")]
+        wanted = {a.upper() for a in addresses}
+        strips = [(d, adv) for d, adv in devs.values()
+                  if is_strip_name(d.name or adv.local_name or "") or d.address.upper() in wanted]
         out.append(f"  dispositivi Bluetooth visti: {len(devs)} · strisce riconosciute: {len(strips)}")
-        for d, adv in strips:
-            out.append(f"   - {d.name} · {d.address} · segnale {adv.rssi} dBm · servizi {list(adv.service_uuids)}")
+        for d, adv in sorted(devs.values(), key=lambda x: -(x[1].rssi or -999)):
+            mark = "★" if (d, adv) in strips else " "
+            out.append(f"   {mark} {d.name or adv.local_name or '(senza nome)'} · {d.address} · {adv.rssi} dBm"
+                       f" · servizi {[u[4:8] for u in adv.service_uuids]}")
         for addr in addresses:
             out.append(f"\n  Prova su {addr}:")
             dev = next((d for d, _ in devs.values() if d.address.upper() == addr.upper()), None)
