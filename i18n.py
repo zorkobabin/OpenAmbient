@@ -23,6 +23,18 @@ def detect() -> str:
             code = locale.getlocale()[0] or ""
         except Exception:  # noqa: BLE001
             code = ""
+        if not code:
+            import os
+            import subprocess
+            import sys
+            code = os.environ.get("LANG", "")
+            if sys.platform == "darwin":
+                try:                                    # lingua scelta nelle Impostazioni di Sistema
+                    out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True,
+                                         text=True, timeout=2).stdout
+                    code = out.replace("(", "").replace('"', "").split(",")[0].strip() or code
+                except Exception:  # noqa: BLE001
+                    pass
     return "it" if code.lower().startswith(("it", "italian")) else "en"
 
 
@@ -308,4 +320,14 @@ EN.update({
         "stays blue). Average: blends all colors in the zone, smoother but it can create tints that aren't "
         "on screen. «Color test» shows pure colors full screen to compare lights and monitor.",
     "Clic o Esc per chiudere · spazio = colore successivo": "Click or Esc to close · space = next color",
+})
+
+EN.update({
+    "Avvia con il computer": "Start with the computer",
+    "All'accensione OpenAmbient parte ridotto a icona e riprende l'ultimo profilo usato. Se OpenRGB, "
+    "iCUE o Synapse partono dopo, le loro luci vengono ricollegate da sole entro pochi secondi.":
+        "At startup OpenAmbient opens minimized and resumes the last profile you used. If OpenRGB, iCUE or "
+        "Synapse start later, their lights reconnect by themselves within a few seconds.",
+    "Avvio automatico attivo.": "Start with the computer: on.",
+    "Avvio automatico disattivato.": "Start with the computer: off.",
 })

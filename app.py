@@ -5,6 +5,7 @@ from __future__ import annotations
 import i18n
 from i18n import t
 import socket
+import sys
 import threading
 import time
 
@@ -12,10 +13,12 @@ import customtkinter as ctk
 
 import brands
 import core
+import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.2"
+APP_VERSION = "1.3"
+AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
 # ----------------------------------------------------------------------------- tema neon
@@ -88,8 +91,16 @@ def icon_img(name, color=CYAN, size=36):
     return _ICON_CACHE[key]
 
 
+if sys.platform == "win32":
+    _FONT, _MONO = "Segoe UI", "Consolas"
+elif sys.platform == "darwin":
+    _FONT, _MONO = "Helvetica Neue", "Menlo"
+else:
+    _FONT, _MONO = "DejaVu Sans", "DejaVu Sans Mono"
+
+
 def font(size=13, weight="normal", mono=False):
-    return ctk.CTkFont(family="Consolas" if mono else "Segoe UI", size=size, weight=weight)
+    return ctk.CTkFont(family=_MONO if mono else _FONT, size=size, weight=weight)
 
 
 def hexcolor(rgb) -> str:
@@ -444,6 +455,7 @@ class Dialog(ctk.CTkToplevel):
         self.configure(fg_color=BG)
         self.transient(app)
         self.after(200, self.lift)
+        self.after(250, lambda: sysint.apply_icon(self, core.resource_path))   # CTk rimette la sua icona a 200 ms
 
 
 class AddDialog(Dialog):
@@ -457,7 +469,7 @@ class AddDialog(Dialog):
         hint(self, t("Scegli il tipo. Le luci in rete (WiZ, Govee, WLED, LIFX, Yeelight) vogliono l'IP; hub e "
                    "periferiche del PC si collegano con una procedura guidata."), wrap=470).grid(row=1, column=0, sticky="w",
                                                                                       padx=18)
-        self.to_kind = {kind_label(k): k for k in brands.KIND_LABELS}
+        self.to_kind = {kind_label(k): k for k in brands.available_kinds()}
         self.kind = option(self, list(self.to_kind), self._changed, 360)
         self.kind.grid(row=2, column=0, sticky="w", padx=18, pady=(14, 6))
         self.ip = ctk.CTkEntry(self, placeholder_text=t("IP es. 192.168.1.50"), width=360, height=32,
@@ -731,6 +743,7 @@ class ColorTest(ctk.CTkToplevel):
             pass
         self.overrideredirect(True)
         self.geometry(f"{w}x{h}+{x}+{y}")
+        self.after(250, lambda: sysint.apply_icon(self, core.resource_path))
         self.attributes("-topmost", True)
         self.lbl = ctk.CTkLabel(self, text="", font=font(22, "bold", mono=True))
         self.lbl.place(relx=0.5, rely=0.5, anchor="center")
@@ -772,13 +785,11 @@ class ColorTest(ctk.CTkToplevel):
 # ============================================================================ finestra principale
 
 class App(ctk.CTk):
-    def __init__(self):
+    def __init__(self, autostart=False):
+        sysint.set_app_id()
         super().__init__()
         self.title(APP_NAME)
-        try:
-            self.iconbitmap(core.resource_path("openambient.ico"))
-        except Exception:  # noqa: BLE001
-            pass
+        sysint.apply_icon(self, core.resource_path)
         self.geometry("900x960")
         self.minsize(780, 680)
         self.configure(fg_color=BG)
@@ -945,6 +956,15 @@ class App(ctk.CTk):
         idx = c.monitor - 1
         mon.set(mons[idx] if 0 <= idx < len(mons) else mons[0])
         mon.pack(side="left", padx=8)
+
+        arow = ctk.CTkFrame(tab, fg_color="transparent")
+        arow.grid(row=len(items) + 5, column=0, sticky="w", padx=10, pady=(16, 0))
+        self.auto_sw = neon_switch(arow, t("Avvia con il computer"), sysint.autostart_enabled(), self._set_autostart,
+                                   GREEN)
+        self.auto_sw.pack(side="left")
+        hint(tab, t("All'accensione OpenAmbient parte ridotto a icona e riprende l'ultimo profilo usato. Se OpenRGB, "
+                    "iCUE o Synapse partono dopo, le loro luci vengono ricollegate da sole entro pochi secondi."),
+             10).grid(row=len(items) + 6, column=0, sticky="w", padx=12)
 
         self.sync_music_tab()
 
@@ -1278,6 +1298,23 @@ class App(ctk.CTk):
             self.set_status(self.engine.status)
         self.after(100, self.tick)
 
+    def _set_autostart(self, on):
+        try:
+            sysint.set_autostart(bool(on))
+            self.set_status(t("Avvio automatico attivo.") if on else t("Avvio automatico disattivato."))
+        except Exception as e:  # noqa: BLE001
+            self.set_status(t("Errore: {e}", e=e))
+
+    def _autostart_resume(self):
+        """Avvio automatico: riprende l'ultimo profilo senza toccare niente."""
+        if self.cfg.mode == "statico":
+            for delay in (0, 20000, 60000):      # riapplica: i programmi delle periferiche possono partire dopo
+                self.after(delay, lambda: threading.Thread(target=core.static_light, args=(self.cfg,),
+                                                           daemon=True).start())
+            self.set_status(t("luce fissa {k} K al {b}%.", k=self.cfg.static_temp, b=self.cfg.static_bri))
+        elif not self.engine.running:
+            self.start_engine()
+
     def color_test(self):
         """Colori puri a tutto schermo sul monitor catturato: per confrontare luci e schermo e regolarle."""
         ColorTest(self)
@@ -1310,4 +1347,10 @@ class App(ctk.CTk):
 
 
 if __name__ == "__main__":
-    App().mainloop()
+    auto = "--autostart" in sys.argv
+    app = App(autostart=auto)
+    sysint.refresh_autostart()
+    if auto:
+        app.after(300, app.iconify)
+        app.after(AUTOSTART_DELAY_MS, app._autostart_resume)
+    app.mainloop()

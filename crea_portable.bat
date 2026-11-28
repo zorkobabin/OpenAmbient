@@ -5,7 +5,7 @@ cd /d "%~dp0"
 if not exist .venv call avvia.bat
 .venv\Scripts\python -m pip install -q pyinstaller
 .venv\Scripts\pyinstaller --noconfirm --clean --windowed --name OpenAmbient --icon openambient.ico ^
-  --add-data "openambient.ico;." --add-data "icons;icons" --collect-all customtkinter --collect-all openrgb --collect-all cuesdk ^
+  --add-data "openambient.ico;." --add-data "openambient.png;." --add-data "icons;icons" --collect-all customtkinter --collect-all openrgb --collect-all cuesdk ^
   --collect-all pyaudiowpatch --hidden-import win32com.client --hidden-import pythoncom --hidden-import win32crypt ^
   app.py || (echo Build non riuscita. & pause & exit /b 1)
 echo portable> dist\OpenAmbient\portable.txt

@@ -3,7 +3,7 @@
 <h1 align="center">OpenAmbient</h1>
 <p align="center"><b>English</b> · <a href="README.it.md">Italiano</a></p>
 <p align="center"><b>Your room lights follow your PC screen and music.</b><br>
-A project by <b>Zoran Pavlovic</b> · open source (GPL-3.0) · Windows</p>
+A project by <b>Zoran Pavlovic</b> · open source (GPL-3.0) · Windows & macOS</p>
 
 ---
 
@@ -11,7 +11,7 @@ OpenAmbient captures the colors on your screen (or your PC audio) and sends them
 the smart lights in your room and to your PC RGB: no cloud, no account.
 
 <p align="center">
-  <a href="https://github.com/zorkobabin/OpenAmbient/releases/latest"><b>⬇️ Download OpenAmbient for Windows</b></a>
+  <a href="https://github.com/zorkobabin/OpenAmbient/releases/latest"><b>⬇️ Download OpenAmbient for Windows / macOS</b></a>
 </p>
 
 <p align="center">
@@ -69,7 +69,10 @@ OpenAmbient is not affiliated with or endorsed by any of them.*
 | Version | For | How |
 |---|---|---|
 | **Portable** (recommended) | everyone | download `OpenAmbient-portable.zip` from [Releases](https://github.com/zorkobabin/OpenAmbient/releases/latest), extract it, open `OpenAmbient.exe` |
+| **macOS** (Apple Silicon) | Mac users | download `OpenAmbient-macOS.zip` from [Releases](https://github.com/zorkobabin/OpenAmbient/releases/latest), extract it, move `OpenAmbient.app` to Applications. The app isn't notarized: the first time, *right-click → Open* (or *System Settings → Privacy & Security → Open Anyway*) |
 | **From source** | tinkerers | install [Python 3.11+](https://www.python.org/downloads/windows/) (tick *Add python.exe to PATH*), download the code (*Code → Download ZIP*), double-click `avvia.bat` |
+
+On macOS from source, double-click `avvia.command` instead (Python from python.org). On Intel Macs use the source version.
 
 The portable version installs nothing: settings and data stay in the `data` folder next to the exe.
 You can check the file is the original by comparing its SHA-256 hash with the `.sha256` file in the release.
@@ -106,10 +109,28 @@ firewall **only** for OpenAmbient and **only** on *Private* networks; also make 
 **If a PC device doesn't show up:** make sure the manufacturer's software is open and the option in the table
 above is on, then press *PC diagnostics*.
 
+## Start with the computer
+*Screen → Start with the computer* opens OpenAmbient minimized at login and resumes the last profile you used.
+If OpenRGB, iCUE or Synapse start later, their lights are reconnected automatically.
+
+**Rainbow effect while the PC boots?** Before any app is running, the motherboard and ARGB controllers show their
+built-in effect (usually rainbow). To change it, in OpenRGB select the device (e.g. the ASUS motherboard), choose
+*Static* with the color you like (or black) and press **Save To Device**: the controller remembers it at power-on.
+In OpenRGB *Settings* also enable *Start at login*, *Start minimized* and *Start server*.
+
+## macOS notes
+- On first use macOS asks for **Screen Recording** permission (needed to read the screen colors) and, for the
+  Music profile, **Microphone** permission.
+- macOS can't record the computer's audio output directly: install the free virtual device
+  [BlackHole](https://existential.audio/blackhole/) and OpenAmbient will use it; otherwise the Music profile
+  listens through the microphone (the lights react to the sound in the room).
+- Available on macOS: all network lights, OpenRGB and Corsair iCUE. Razer, Logitech and ASUS Aura SDKs are
+  Windows-only.
+
 ## Security
 - No permanently listening ports, no data sent to the internet (the only external request is the Hue Bridge
   lookup on `discovery.meethue.com`).
-- Hub keys are stored encrypted with Windows DPAPI.
+- Hub keys are stored encrypted with Windows DPAPI (on macOS in the Keychain).
 - Self-signed certificates are accepted only for local network addresses.
 - Pinned dependency versions; the exe is built by GitHub Actions straight from this code.
 - **OpenRGB:** use 1.0 or later (older versions had serious vulnerabilities in their network server), keep its

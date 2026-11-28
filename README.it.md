@@ -3,7 +3,7 @@
 <h1 align="center">OpenAmbient</h1>
 <p align="center"><a href="README.md">English</a> · <b>Italiano</b></p>
 <p align="center"><b>Le luci della stanza seguono lo schermo e la musica del PC.</b><br>
-Un progetto di <b>Zoran Pavlovic</b> · open source (GPL-3.0) · Windows</p>
+Un progetto di <b>Zoran Pavlovic</b> · open source (GPL-3.0) · Windows e macOS</p>
 
 ---
 
@@ -11,7 +11,7 @@ OpenAmbient cattura i colori dello schermo (o l'audio del PC) e li invia **in re
 della stanza e all'RGB del PC: niente cloud, niente account.
 
 <p align="center">
-  <a href="https://github.com/zorkobabin/OpenAmbient/releases/latest"><b>⬇️ Scarica OpenAmbient per Windows</b></a>
+  <a href="https://github.com/zorkobabin/OpenAmbient/releases/latest"><b>⬇️ Scarica OpenAmbient per Windows / macOS</b></a>
 </p>
 
 <p align="center">
@@ -69,7 +69,10 @@ OpenAmbient non è affiliato né approvato da nessuno di essi.*
 | Versione | Per chi | Come |
 |---|---|---|
 | **Portable** (consigliata) | tutti | scarica `OpenAmbient-portable.zip` da [Releases](https://github.com/zorkobabin/OpenAmbient/releases/latest), estrai, apri `OpenAmbient.exe` |
+| **macOS** (Apple Silicon) | chi ha un Mac | scarica `OpenAmbient-macOS.zip` da [Releases](https://github.com/zorkobabin/OpenAmbient/releases/latest), estrai, sposta `OpenAmbient.app` in Applicazioni. L'app non è notarizzata: la prima volta *clic destro → Apri* (oppure *Impostazioni di Sistema → Privacy e sicurezza → Apri comunque*) |
 | **Dal codice** | chi vuole modificarlo | installa [Python 3.11+](https://www.python.org/downloads/windows/) (spunta *Add python.exe to PATH*), scarica il codice (*Code → Download ZIP*), doppio clic su `avvia.bat` |
+
+Su macOS dal codice usa `avvia.command` (Python da python.org). Sui Mac Intel usa la versione dal codice.
 
 La versione portable non installa nulla: impostazioni e dati restano nella cartella `data` accanto all'exe.
 Puoi verificare che il file sia quello originale confrontando l'impronta SHA-256 con il file `.sha256` della release.
@@ -106,10 +109,28 @@ controlla anche che la rete Wi-Fi di casa sia impostata come *Privata* in Window
 **Se una periferica del PC non compare:** controlla che il programma del produttore sia aperto e che l'opzione
 della tabella sopra sia attiva, poi premi *Diagnostica PC*.
 
+## Avvio con il computer
+*Schermo → Avvia con il computer*: all'accensione OpenAmbient parte ridotto a icona e riprende l'ultimo profilo.
+Se OpenRGB, iCUE o Synapse partono dopo, le loro luci vengono ricollegate da sole.
+
+**Effetto arcobaleno mentre il PC si accende?** Finché nessun programma è avviato, la scheda madre e i controller
+ARGB mostrano il loro effetto predefinito (di solito arcobaleno). Per cambiarlo: in OpenRGB seleziona il dispositivo
+(es. la scheda madre ASUS), scegli *Static* con il colore che preferisci (o nero) e premi **Save To Device**: il
+controller lo ricorda all'accensione. Nelle *Settings* di OpenRGB attiva anche *Start at login*, *Start minimized*
+e *Start server*.
+
+## Note per macOS
+- Al primo uso macOS chiede il permesso **Registrazione schermo** (serve per leggere i colori) e, per il profilo
+  Musica, il **Microfono**.
+- macOS non permette di registrare direttamente l'audio in uscita: installa il dispositivo virtuale gratuito
+  [BlackHole](https://existential.audio/blackhole/) e OpenAmbient lo userà; altrimenti il profilo Musica ascolta dal
+  microfono (le luci reagiscono al suono nella stanza).
+- Su macOS funzionano tutte le luci di rete, OpenRGB e Corsair iCUE. Razer, Logitech e ASUS Aura sono solo Windows.
+
 ## Sicurezza
 - Nessuna porta in ascolto permanente, nessun dato inviato su Internet (l'unica richiesta esterna è la ricerca
   dei Bridge Hue su `discovery.meethue.com`).
-- Le chiavi degli hub sono salvate cifrate con Windows DPAPI.
+- Le chiavi degli hub sono salvate cifrate con Windows DPAPI (su macOS nel Portachiavi).
 - Certificati autofirmati accettati solo verso indirizzi della rete locale.
 - Dipendenze a versioni bloccate; l'eseguibile è costruito da GitHub Actions direttamente da questo codice.
 - **OpenRGB:** usa la 1.0 o successiva (le versioni precedenti avevano vulnerabilità gravi nel server di rete),

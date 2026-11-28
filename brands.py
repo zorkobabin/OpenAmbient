@@ -36,6 +36,13 @@ KIND_LABELS = {
 }
 PC_KINDS = {"asus", "razer", "logitech", "corsair"}
 HUB_KINDS = {"hue", "dirigera", "nanoleaf", "ha", "openrgb"} | PC_KINDS      # richiedono collegamento
+WINDOWS_ONLY = {"asus", "razer", "logitech"}        # kit dei produttori disponibili solo su Windows
+
+
+def available_kinds() -> list[str]:
+    """Tipi di luce utilizzabili su questo sistema operativo."""
+    import sys
+    return [k for k in KIND_LABELS if sys.platform == "win32" or k not in WINDOWS_ONLY]
 
 
 # --------------------------------------------------------------------------- utilità

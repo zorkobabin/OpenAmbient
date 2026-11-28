@@ -561,7 +561,8 @@ def detect():
             except OSError:
                 pass
     except ImportError:
-        pass
+        if os.path.exists("/Applications/iCUE.app"):           # macOS
+            found.append("corsair")
     return found
 
 

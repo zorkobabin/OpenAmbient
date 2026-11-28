@@ -7,6 +7,7 @@ import colorsys
 import json
 import os
 import socket
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -109,13 +110,22 @@ def resource_path(name: str) -> str:
     return str(base / name)
 
 
+def _user_data_base() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or str(Path.home()))
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
 def data_dir() -> Path:
     """Versione portable: se accanto all'app c'è il file «portable.txt», i dati restano nella sottocartella
-    «data» (si porta tutto su chiavetta). Altrimenti vanno in %APPDATA%\\OpenAmbient."""
+    «data» (si porta tutto su chiavetta). Altrimenti: Windows %APPDATA%\\OpenAmbient,
+    macOS ~/Library/Application Support/OpenAmbient."""
     if (app_dir() / "portable.txt").exists():
         p = app_dir() / "data"
     else:
-        base = Path(os.environ.get("APPDATA") or str(Path.home()))
+        base = _user_data_base()
         p = base / "OpenAmbient"
         old = base / "AmbiScapePC"                       # migrazione dalle versioni precedenti
         if not p.exists() and (old / "config.json").exists():
@@ -130,23 +140,35 @@ def config_path() -> Path:
 
 
 def _protect(secret: str) -> str:
-    """Cifra un token con Windows DPAPI (leggibile solo dal tuo utente Windows su questo PC)."""
-    if not secret or secret.startswith("dpapi:"):
+    """Protegge un token degli hub: Windows → DPAPI (leggibile solo dal tuo utente su questo PC);
+    macOS → Portachiavi (il file di configurazione contiene solo un riferimento)."""
+    if not secret or secret.startswith(("dpapi:", "keychain:")):
         return secret
     try:
-        import win32crypt
-        blob = win32crypt.CryptProtectData(secret.encode(), "OpenAmbient", None, None, None, 0)
-        return "dpapi:" + base64.b64encode(blob).decode()
-    except Exception:  # noqa: BLE001  (fuori da Windows resta in chiaro)
-        return secret
+        if sys.platform == "win32":
+            import win32crypt
+            blob = win32crypt.CryptProtectData(secret.encode(), "OpenAmbient", None, None, None, 0)
+            return "dpapi:" + base64.b64encode(blob).decode()
+        if sys.platform == "darwin":
+            import hashlib
+            import keyring
+            ref = hashlib.sha256(secret.encode()).hexdigest()[:16]
+            keyring.set_password("OpenAmbient", ref, secret)
+            return "keychain:" + ref
+    except Exception:  # noqa: BLE001  (se non disponibile resta nel file, leggibile solo dal tuo utente)
+        pass
+    return secret
 
 
 def _unprotect(value: str) -> str:
-    if not value or not value.startswith("dpapi:"):
+    if not value or not value.startswith(("dpapi:", "keychain:")):
         return value
     try:
-        import win32crypt
-        return win32crypt.CryptUnprotectData(base64.b64decode(value[6:]), None, None, None, 0)[1].decode()
+        if value.startswith("dpapi:"):
+            import win32crypt
+            return win32crypt.CryptUnprotectData(base64.b64decode(value[6:]), None, None, None, 0)[1].decode()
+        import keyring
+        return keyring.get_password("OpenAmbient", value[9:]) or ""
     except Exception:  # noqa: BLE001
         return ""
 
@@ -169,7 +191,13 @@ def save_config(cfg: AppConfig) -> None:
     data = asdict(cfg)
     for d in data.get("devices", []):
         d["token"] = _protect(d.get("token", ""))
-    config_path().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    path = config_path()
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    if os.name == "posix":
+        try:
+            os.chmod(path, 0o600)            # macOS/Linux: leggibile solo dal tuo utente
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------- dispositivi
@@ -771,12 +799,18 @@ PERF = {"Leggera": (15, 96, 4), "Bilanciata": (30, 160, 8), "Massima": (60, 256,
 
 
 class AudioSource:
-    """Audio in uscita dal PC (quello che senti) tramite loopback WASAPI su Windows."""
+    """Audio per il profilo Musica.
+    Windows: l'audio in uscita dal PC (loopback WASAPI).
+    macOS: il sistema non permette di registrare l'uscita direttamente: se è installato il dispositivo
+    virtuale gratuito «BlackHole» si usa quello, altrimenti il microfono (le luci reagiscono al suono nella stanza)."""
 
     def __init__(self):
         self.rate = 48000
         self.channels = 2
-        self._pa = self._stream = self._rec = None
+        self._pa = self._stream = self._rec = self._sd = None
+        if sys.platform == "darwin":
+            self._open_mac()
+            return
         try:
             import pyaudiowpatch as pyaudio
             pa = pyaudio.PyAudio()
@@ -800,7 +834,25 @@ class AudioSource:
         self._rec = mic.recorder(samplerate=self.rate, blocksize=1024)
         self._rec.__enter__()
 
+    def _open_mac(self):
+        import sounddevice as sd
+        dev = None
+        for i, info in enumerate(sd.query_devices()):
+            if info.get("max_input_channels", 0) > 0 and "blackhole" in info["name"].lower():
+                dev = i
+                break
+        info = sd.query_devices(dev, "input")
+        self.rate = int(info["default_samplerate"])
+        self.channels = max(1, min(2, int(info["max_input_channels"])))
+        self._sd = sd.InputStream(device=dev, channels=self.channels, samplerate=self.rate, blocksize=1024,
+                                  dtype="float32")
+        self._sd.start()
+        self.source = info["name"]
+
     def read(self, n: int = 1024) -> np.ndarray:
+        if self._sd is not None:
+            data, _ = self._sd.read(n)
+            return data.mean(axis=1)
         if self._stream is not None:
             raw = self._stream.read(n, exception_on_overflow=False)
             data = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
@@ -809,6 +861,9 @@ class AudioSource:
 
     def close(self):
         try:
+            if self._sd is not None:
+                self._sd.stop()
+                self._sd.close()
             if self._stream is not None:
                 self._stream.stop_stream()
                 self._stream.close()
@@ -881,20 +936,43 @@ class SyncEngine:
             self._thread.join(timeout=3)
         self._thread = None
 
+    RETRY_S = 10.0     # ogni quanto si riprova a collegare le luci non raggiungibili (es. OpenRGB/iCUE ancora in avvio)
+
+    def _connect(self, d: "DeviceConfig"):
+        st = _DevState(d)
+        try:
+            st.dev.start(st.cfg)
+        except Exception as e:  # noqa: BLE001
+            st.error = str(e)
+        return st
+
+    def _retry_failed(self, states: list) -> None:
+        """Riprova le luci che all'avvio non rispondevano: utile all'accensione del PC, quando i programmi
+        delle periferiche (OpenRGB, iCUE, Synapse…) partono dopo OpenAmbient."""
+        now = time.monotonic()
+        if not self._pending or now - self._last_retry < self.RETRY_S:
+            return
+        self._last_retry = now
+        still, failed = [], []
+        for d in self._pending:
+            try:
+                states.append(self._connect(d))
+            except Exception as e:  # noqa: BLE001
+                still.append(d)
+                failed.append(f"{d.name or d.kind}: {e}")
+        self._pending, self.failed = still, failed
+
     def _run(self) -> None:
-        states, self.failed = [], []
+        states, self.failed, self._pending = [], [], []
+        self._last_retry = time.monotonic()
         for d in self.cfg.devices:
             if not d.enabled:
                 continue
             try:
-                states.append(_DevState(d))
+                states.append(self._connect(d))
             except Exception as e:  # noqa: BLE001  (es. Synapse/G HUB chiusi): le altre luci continuano
                 self.failed.append(f"{d.name or d.kind}: {e}")
-        for st in states:
-            try:
-                st.dev.start(st.cfg)
-            except Exception as e:  # noqa: BLE001
-                st.error = str(e)
+                self._pending.append(d)
         try:
             if self.cfg.mode == "musica":
                 self._run_music(states)
@@ -944,6 +1022,7 @@ class SyncEngine:
                 last_sig = sig
                 idle = (t0 - still_since) > 2.0
                 self._process(frame, states)
+                self._retry_failed(states)
                 self._tick_fps(t0)
                 fps = idle_fps if idle else min(self.cfg.fps, cap_fps)
                 self.idle = idle
@@ -965,6 +1044,7 @@ class SyncEngine:
                 samples = src.read(1024)
                 color, level, _ = ana.feed(samples, self.cfg.music_sens, self.cfg.music_speed, self.cfg.music_beat)
                 self._process_music(states, color, level, ana.pos)
+                self._retry_failed(states)
                 self._tick_fps(t0)
         finally:
             src.close()
