@@ -912,6 +912,23 @@ class MusicAnalyzer:
         return np.array((r * 255, g * 255, b * 255), dtype=np.float32), out_level, beat
 
 
+def no_cursor_flicker() -> None:
+    """Windows: la cattura dello schermo con il flag CAPTUREBLT fa sfarfallare il cursore del mouse
+    (su alcuni PC compare un secondo cursore lampeggiante nell'angolo in alto a sinistra).
+    Senza quel flag la cattura resta identica per giochi, video e desktop; si perdono solo le finestre
+    «a strati» speciali (alcune sovrimpressioni), che per l'ambilight non servono."""
+    if sys.platform != "win32":
+        return
+    for mod in ("mss.windows.gdi", "mss.windows"):
+        try:
+            import importlib
+            m = importlib.import_module(mod)
+            if hasattr(m, "CAPTUREBLT"):
+                m.CAPTUREBLT = 0
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class SyncEngine:
     def __init__(self, cfg: AppConfig):
         self.cfg = cfg
@@ -1012,6 +1029,7 @@ class SyncEngine:
         except ImportError:
             self.status = t("Errore: manca il pacchetto 'mss' (pip install mss)")
             return
+        no_cursor_flicker()
         self.status = t("Schermo")
         last_sig, still_since = None, time.monotonic()
         with mss.mss() as sct:
@@ -1171,6 +1189,8 @@ def test_device(cfg: DeviceConfig) -> str:
     """Lampeggia rosso, verde, blu per riconoscere la luce. Ritorna un breve esito."""
     dev = make_device(cfg)
     try:
+        if hasattr(dev, "wait_ready") and not dev.wait_ready(25.0):     # Bluetooth: prima il collegamento
+            raise OSError(getattr(dev, "error", None) or t("la striscia Bluetooth non risponde"))
         dev.power(True)
         if isinstance(dev, GoveeLight):
             dev.set_brightness(100)
@@ -1188,11 +1208,14 @@ def static_light(cfg: AppConfig, kelvin: int | None = None, bri: int | None = No
     """Luce bianca normale da stanza su tutte le luci attive."""
     kelvin = kelvin or cfg.static_temp
     bri = bri or cfg.static_bri
-    for d in cfg.devices:
+    # le strisce Bluetooth per ultime: il collegamento richiede qualche secondo
+    for d in sorted(cfg.devices, key=lambda x: x.kind == "lotus"):
         if not d.enabled:
             continue
         dev = make_device(d)
         try:
+            if hasattr(dev, "wait_ready"):
+                dev.wait_ready(25.0)
             if isinstance(dev, GoveeLight) and cfg.work_govee == "spente":
                 dev.power(False)
                 continue

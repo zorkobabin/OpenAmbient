@@ -378,3 +378,10 @@ EN.update({
         "ELK-BLEDOM, MELK, LEDBLE…). The computer's Bluetooth must be on and the strip nearby. Before pressing "
         "«Connect», fully close the app on your phone: the strip accepts only one connection at a time.",
 })
+EN.update({"la striscia Bluetooth non risponde": "the Bluetooth strip isn't responding"})
+EN.update({
+    "striscia Bluetooth non trovata: è accesa e vicina? chiudi l'app sul telefono":
+        "Bluetooth strip not found: is it on and nearby? close the app on your phone",
+    "questo modello usa comandi cifrati, non ancora supportato": "this model uses encrypted commands, not supported yet",
+    "modello di striscia non supportato (nessun canale di comando)": "unsupported strip model (no command channel)",
+})
