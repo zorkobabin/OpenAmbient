@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
@@ -918,6 +918,14 @@ class App(ctk.CTk):
         self.after(300, self.poll_commands)
         threading.Thread(target=self._auto_open_openrgb, daemon=True).start()
         self.after(1500, self.check_warnings)
+        # spegnimento / standby / blocco del PC → luci spente in dissolvenza
+        self._ui_q = []                    # azioni da eseguire nel thread della finestra
+        self._off_reasons = set()
+        self._restore = None
+        self._off_mutex = threading.Lock()
+        self.sysev = sysint.SystemEvents(self._system_event, t("OpenAmbient sta spegnendo le luci…"))
+        if sys.platform == "darwin":
+            self.createcommand("::tk::mac::Quit", self._mac_quit)
 
     # ---------------------------------------------------------------- schede
     def build_lights_tab(self):
@@ -943,15 +951,22 @@ class App(ctk.CTk):
     def build_settings_tabs(self):
         c = self.cfg
 
-        def clear(name):
+        def clear(name, scroll=False):
             tab = self.tabs.tab(t(name))
             for w in tab.winfo_children():
                 w.destroy()
             tab.columnconfigure(0, weight=1)
+            if scroll:          # schede lunghe: contenuto scorrevole
+                tab.rowconfigure(0, weight=1)
+                sf = ctk.CTkScrollableFrame(tab, fg_color="transparent", scrollbar_button_color=LINE,
+                                            scrollbar_button_hover_color=CYAN)
+                sf.grid(row=0, column=0, sticky="nsew")
+                sf.columnconfigure(0, weight=1)
+                return sf
             return tab
 
         # Schermo
-        tab = clear("Schermo")
+        tab = clear("Schermo", scroll=True)
         items = [
             (t("Intensità generale"), 0, 100, c.master, lambda v: self._gset("master", int(v)), 100, "{:.0f}", CYAN,
              t("Alza o abbassa tutte le luci insieme (vale anche per Musica, Lavoro e Relax).")),
@@ -1015,6 +1030,32 @@ class App(ctk.CTk):
         hint(tab, t("All'accensione OpenAmbient parte ridotto a icona e riprende l'ultimo profilo usato. Se OpenRGB, "
                     "iCUE o Synapse partono dopo, le loro luci vengono ricollegate da sole entro pochi secondi."),
              10).grid(row=len(items) + 6, column=0, sticky="w", padx=12)
+
+        orow = ctk.CTkFrame(tab, fg_color="transparent")
+        orow.grid(row=len(items) + 7, column=0, sticky="w", padx=10, pady=(16, 0))
+        mac = sys.platform == "darwin"
+        neon_switch(orow, t("Spegni le luci quando chiudi l'app o spegni il Mac") if mac
+                    else t("Spegni le luci quando spegni il PC"), c.off_shutdown,
+                    lambda v: self._gset("off_shutdown", v), GREEN).pack(side="left")
+        fade = ctk.CTkSegmentedButton(orow, values=["1 s", "2 s", "4 s"],
+                                      command=lambda v: self._gset("fade_s", float(v.split()[0])),
+                                      selected_color=dim(CYAN, 0.45), selected_hover_color=dim(CYAN, 0.6),
+                                      unselected_color=PANEL, unselected_hover_color=CARD_HI, fg_color=PANEL,
+                                      text_color=TEXT, font=font(12))
+        fade.set(f"{int(c.fade_s) if int(c.fade_s) in (1, 2, 4) else 2} s")
+        fade.pack(side="left", padx=(16, 0))
+        nxt = len(items) + 8
+        if sys.platform == "win32":
+            o2 = ctk.CTkFrame(tab, fg_color="transparent")
+            o2.grid(row=nxt, column=0, sticky="w", padx=10, pady=(10, 0))
+            for key, label in (("off_sleep", t("…in standby")), ("off_lock", t("…quando blocchi il PC (Win+L)")),
+                               ("off_display", t("…quando lo schermo si spegne"))):
+                neon_switch(o2, label, getattr(c, key), lambda v, k=key: self._gset(k, v), GREEN).pack(
+                    side="left", padx=(0, 20))
+            nxt += 1
+        hint(tab, t("Le luci si abbassano dolcemente fino a spegnersi. Dopo standby, blocco o schermo spento si "
+                    "riaccendono da sole con l'ultimo profilo.") if not mac else
+             t("Le luci si abbassano dolcemente fino a spegnersi."), 10).grid(row=nxt, column=0, sticky="w", padx=12)
 
         self.sync_music_tab()
 
@@ -1475,8 +1516,77 @@ class App(ctk.CTk):
             self.lock.release()
         self.destroy()
 
+    # ---------------------------------------------------------------- spegnimento del PC
+    OFF_EVENTS = {"shutdown": "off_shutdown", "sleep": "off_sleep", "lock": "off_lock", "display_off": "off_display"}
+    ON_EVENTS = {"resume": "sleep", "unlock": "lock", "display_on": "display_off"}
+
+    def _fade_for(self, ev):
+        return {"shutdown": self.cfg.fade_s, "sleep": 0.8}.get(ev, 1.5)   # in standby Windows aspetta poco
+
+    def _system_event(self, ev):
+        """Chiamato dalla finestra invisibile degli eventi di sistema (thread separato)."""
+        if ev in self.OFF_EVENTS:
+            if not getattr(self.cfg, self.OFF_EVENTS[ev], False):
+                return
+            first = not self._off_reasons
+            self._off_reasons.add(ev)
+            if first or ev == "shutdown":
+                self._lights_off(self._fade_for(ev), ev)
+        elif ev in self.ON_EVENTS:
+            self._off_reasons.discard(self.ON_EVENTS[ev])
+            if ev == "resume":
+                self._off_reasons.discard("display_off")
+            if not self._off_reasons and self._restore:
+                what, self._restore = self._restore, None
+                delay = 4000 if ev == "resume" else 300     # al risveglio la rete riparte dopo qualche secondo
+                self._ui_q.append(lambda: self.after(delay, lambda: self._restore_lights(what)))
+
+    def _lights_off(self, seconds, ev):
+        with self._off_mutex:
+            if self.engine.running:
+                self._restore = self._restore or "engine"
+                self.engine.stop(fade=seconds)
+                self._ui_q.append(self._show_stopped)
+            elif self.cfg.mode == "statico":
+                self._restore = self._restore or "static"
+                bri = self.cfg.static_bri * self.cfg.master / 100 if self.cfg.master else self.cfg.static_bri
+                core.lights_off(self.cfg, seconds, (self.cfg.static_temp, bri))
+            elif ev == "shutdown":
+                core.lights_off(self.cfg, 0)
+            if ev == "shutdown":
+                try:
+                    core.save_config(self.cfg)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _show_stopped(self):
+        self.btn.configure(text=t("▶  AVVIA"), fg_color=GREEN, border_color=GREEN, hover_color=dim(GREEN, 0.75))
+        self.set_status(t("luci spente (PC in pausa)."))
+
+    def _restore_lights(self, what):
+        if self._off_reasons:
+            self._restore = self._restore or what
+            return
+        if what == "engine" and not self.engine.running:
+            self.start_engine()
+            self.set_status(t("luci riaccese."))
+        elif what == "static":
+            threading.Thread(target=core.static_light, args=(self.cfg,), daemon=True).start()
+            self.set_status(t("luci riaccese."))
+
+    def _mac_quit(self):
+        """macOS: chiusura dell'app o spegnimento del Mac."""
+        if self.cfg.off_shutdown:
+            self._lights_off(self.cfg.fade_s, "shutdown")
+        self.on_close()
+
     def poll_commands(self):
         """Comandi da un secondo avvio di OpenAmbient: mostra la finestra o chiudi."""
+        while self._ui_q:
+            try:
+                self._ui_q.pop(0)()
+            except Exception:  # noqa: BLE001
+                pass
         if self.lock is not None:
             while self.lock.commands:
                 cmd = self.lock.commands.pop(0)

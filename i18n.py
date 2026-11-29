@@ -386,3 +386,22 @@ EN.update({
     "modello di striscia non supportato (nessun canale di comando)": "unsupported strip model (no command channel)",
 })
 EN.update({"> prova Bluetooth in corso (circa 30 secondi)…": "> Bluetooth test in progress (about 30 seconds)…"})
+
+EN.update({
+    "collegamento Bluetooth non riuscito: segnale debole? avvicina la striscia al PC":
+        "Bluetooth connection failed: weak signal? move the strip closer to the PC",
+})
+
+EN.update({
+    "OpenAmbient sta spegnendo le luci…": "OpenAmbient is turning off the lights…",
+    "luci spente (PC in pausa).": "lights off (PC paused).",
+    "luci riaccese.": "lights back on.",
+    "Spegni le luci quando chiudi l'app o spegni il Mac": "Turn off the lights when you quit the app or shut down the Mac",
+    "Spegni le luci quando spegni il PC": "Turn off the lights when you shut down the PC",
+    "…in standby": "…on sleep",
+    "…quando blocchi il PC (Win+L)": "…when you lock the PC (Win+L)",
+    "…quando lo schermo si spegne": "…when the screen turns off",
+    "Le luci si abbassano dolcemente fino a spegnersi. Dopo standby, blocco o schermo spento si riaccendono da sole con l'ultimo profilo.":
+        "The lights dim smoothly until they turn off. After sleep, lock or screen off they come back on by themselves with the last profile.",
+    "Le luci si abbassano dolcemente fino a spegnersi.": "The lights dim smoothly until they turn off.",
+})

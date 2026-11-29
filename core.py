@@ -92,6 +92,11 @@ class AppConfig:
     color_method: str = "dominante"  # "dominante" = colore prevalente della zona, "media" = media pesata
     openrgb_path: str = ""         # percorso di OpenRGB (se non è nella cartella standard)
     openrgb_launch: bool = False   # apri OpenRGB insieme a OpenAmbient se non è già aperto
+    off_shutdown: bool = True      # spegni le luci in dissolvenza quando si spegne il PC
+    off_sleep: bool = True         # … quando il PC va in standby (si riaccendono al risveglio)
+    off_lock: bool = False         # … quando si blocca il PC (Win+L)
+    off_display: bool = False      # … quando lo schermo si spegne da solo
+    fade_s: float = 2.0            # durata della dissolvenza allo spegnimento del PC (secondi)
     devices: list = field(default_factory=list)
 
     def device_objs(self) -> list[DeviceConfig]:
@@ -956,11 +961,14 @@ class SyncEngine:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, fade: float = 0.0) -> None:
+        """Ferma il motore. Con fade > 0 le luci si spengono in dissolvenza (es. spegnimento del PC)."""
+        self._fade = max(0.0, float(fade))
         self._stop.set()
         if self._thread:
-            self._thread.join(timeout=3)
+            self._thread.join(timeout=3 + self._fade + 3)
         self._thread = None
+        self._fade = 0.0
 
     RETRY_S = 10.0     # ogni quanto si riprova a collegare le luci non raggiungibili (es. OpenRGB/iCUE ancora in avvio)
 
@@ -1007,6 +1015,8 @@ class SyncEngine:
         except Exception as e:  # noqa: BLE001
             self.status = t("Errore: {e}", e=e)
         finally:
+            if getattr(self, "_fade", 0.0) > 0:
+                fade_states(states, self._fade, self._send)
             for st in states:
                 try:
                     st.dev.stop()
@@ -1094,14 +1104,23 @@ class SyncEngine:
             changed = (st.sent_rgb is None or np.abs(st.rgb - st.sent_rgb).max() > 3
                        or abs(st.bri - st.sent_bri) > 1)
             if due and (changed or now - st.last_send > 2.0):
-                led = white_balance(led_correct(st.rgb, cfg.gamma) if st.dev.linear_output else st.rgb, d)
-                if isinstance(st.dev, WizLight):
-                    out, extra = wiz_output(led, d)
-                    self._safe(st, lambda: st.dev.set_color(out, st.bri, extra))
-                else:
-                    self._safe(st, lambda: st.dev.set_color(led, st.bri))
+                self._safe(st, lambda: self._send(st, st.rgb, st.bri))
                 st.last_send, st.sent_rgb, st.sent_bri = now, st.rgb.copy(), st.bri
         self.preview[id(d)] = (tuple(int(c) for c in source_rgb), tuple(int(c) for c in st.rgb), st.bri)
+
+    def _send(self, st, rgb, bri, segs=None) -> None:
+        """Invia un colore a una luce con le correzioni (gamma LED, bilanciamento del bianco, WiZ)."""
+        cfg, d = self.cfg, st.cfg
+        if segs is not None:
+            segs = white_balance(led_correct(segs, cfg.gamma) if st.dev.linear_output else segs, d)
+            st.dev.set_segments(segs, bri)
+            return
+        led = white_balance(led_correct(rgb, cfg.gamma) if st.dev.linear_output else rgb, d)
+        if isinstance(st.dev, WizLight):
+            out, extra = wiz_output(led, d)
+            st.dev.set_color(out, bri, extra)
+        else:
+            st.dev.set_color(led, bri)
 
     def _process(self, frame: np.ndarray, states: list[_DevState]) -> None:
         cfg = self.cfg
@@ -1183,6 +1202,80 @@ class SyncEngine:
             st.error = None
         except Exception as e:  # noqa: BLE001
             st.error = str(e)
+
+
+# --------------------------------------------------------------------------- spegnimento in dissolvenza
+
+def _fade_steps(seconds: float, rate: float) -> int:
+    return int(max(3, min(seconds * 12, seconds * max(1.0, rate))))
+
+
+def _fade_light(step, power_off, seconds: float, rate: float) -> None:
+    """Abbassa la luce in `seconds` secondi (curva morbida) e poi la spegne."""
+    n = _fade_steps(seconds, rate)
+    dt = seconds / n
+    for i in range(1, n + 1):
+        k = (1.0 - i / n) ** 2
+        try:
+            step(k)
+        except Exception:  # noqa: BLE001
+            break
+        time.sleep(dt)
+    try:
+        power_off()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _parallel(jobs, timeout: float) -> None:
+    th = [threading.Thread(target=j, daemon=True) for j in jobs]
+    for x in th:
+        x.start()
+    end = time.monotonic() + timeout
+    for x in th:
+        x.join(max(0.0, end - time.monotonic()))
+
+
+def fade_states(states, seconds: float, send) -> None:
+    """Dissolvenza delle luci gestite dal motore, tutte insieme, partendo dal colore attuale."""
+    def job(st):
+        rgb = st.rgb if st.rgb is not None else st.lit_rgb
+        bri = st.bri if st.bri is not None else 0.0
+        segs = st.segs if (st.segs is not None and st.dev.supports_segments and st.dev.segment_mode) else None
+        if rgb is None or bri <= 0:
+            step = lambda k: None  # noqa: E731
+        elif segs is not None:
+            step = lambda k: send(st, rgb, max(1.0, bri * k), segs)  # noqa: E731
+        else:
+            step = lambda k: send(st, rgb, max(1.0, bri * k))  # noqa: E731
+        _fade_light(step, lambda: st.dev.power(False), seconds, st.cfg.max_rate)
+    _parallel([lambda st=st: job(st) for st in states if st.error is None or st.rgb is not None], seconds + 3)
+
+
+def lights_off(cfg: AppConfig, seconds: float = 0.0, white: tuple | None = None) -> None:
+    """Spegne tutte le luci attive quando il motore è fermo. Con `white` = (kelvin, intensità) parte da
+    quella luce fissa e la abbassa in dissolvenza (profili Lavoro / Relax)."""
+    def job(d):
+        dev = make_device(d)
+        try:
+            if hasattr(dev, "wait_ready") and not dev.wait_ready(min(8.0, 3.0 + seconds)):
+                return
+            if white and seconds > 0:
+                k0, b0 = white
+                _fade_light(lambda k: dev.set_white(k0, max(1.0, b0 * k)), lambda: dev.power(False),
+                            seconds, d.max_rate)
+            else:
+                dev.power(False)
+            if hasattr(dev, "flush"):
+                dev.flush(2.0)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            try:
+                dev.close()
+            except Exception:  # noqa: BLE001
+                pass
+    _parallel([lambda d=d: job(d) for d in cfg.devices if d.enabled], seconds + 10)
 
 
 def test_device(cfg: DeviceConfig) -> str:

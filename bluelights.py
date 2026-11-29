@@ -72,6 +72,23 @@ class _Loop:
         return asyncio.run_coroutine_threadsafe(coro, cls.get()).result(timeout)
 
 
+async def _connect_retry(dev, attempts: int = 3, timeout: float = 20.0):
+    """Con segnale debole il primo collegamento fallisce spesso: riprova qualche volta."""
+    from bleak import BleakClient
+    for i in range(attempts):
+        client = BleakClient(dev)
+        try:
+            await client.connect(timeout=timeout)
+            return client
+        except Exception:  # noqa: BLE001
+            try:
+                await client.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+            await asyncio.sleep(1.5 + i)
+    return None
+
+
 def scan(timeout: float = 6.0) -> list[dict]:
     """Strisce Lotus Lantern / ELK-BLEDOM vicine (serve il Bluetooth del computer acceso)."""
     from bleak import BleakScanner
@@ -119,12 +136,10 @@ class LotusLight:
                 raise OSError(t("striscia Bluetooth non trovata: è accesa e vicina? chiudi l'app sul telefono"))
             if "ELK-*" in (self._ble_dev.name or ""):
                 raise OSError(t("questo modello usa comandi cifrati, non ancora supportato"))
-        client = BleakClient(self._ble_dev)
-        try:
-            await client.connect(timeout=15.0)
-        except Exception:
+        client = await _connect_retry(self._ble_dev)
+        if client is None:
             self._ble_dev = None          # al prossimo tentativo cerca di nuovo
-            raise
+            raise OSError(t("collegamento Bluetooth non riuscito: segnale debole? avvicina la striscia al PC"))
         await asyncio.sleep(0.5)          # come l'app: piccola pausa prima dei comandi
         char = None
         for uuid in WRITE_UUIDS:
@@ -283,9 +298,14 @@ def diagnose(addresses: list[str]) -> str:
             if dev is None:
                 out.append("   non trovata nella ricerca (spenta, lontana o collegata al telefono)")
                 continue
-            client = BleakClient(dev)
+            rssi = next((a.rssi for d, a in devs.values() if d.address.upper() == addr.upper()), None)
+            if rssi is not None and rssi < -85:
+                out.append(f"   ATTENZIONE: segnale molto debole ({rssi} dBm). Avvicina la striscia al PC "
+                           "(entro 2-3 m, senza muri) o usa una chiavetta Bluetooth USB con prolunga.")
+            client = await _connect_retry(dev)
             try:
-                await client.connect(timeout=15.0)
+                if client is None:
+                    raise TimeoutError("3 tentativi falliti")
                 out.append("   collegata")
                 await asyncio.sleep(0.5)
                 writable = []
@@ -321,7 +341,7 @@ def diagnose(addresses: list[str]) -> str:
                 except Exception:  # noqa: BLE001
                     pass
     try:
-        _Loop.run(go(), 90)
+        _Loop.run(go(), 150)
     except Exception as e:  # noqa: BLE001
         out.append(f"  errore: {e!r}")
     return "\n".join(out)

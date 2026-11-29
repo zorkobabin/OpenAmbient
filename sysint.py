@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import plistlib
 import sys
+import threading
+import time
 from pathlib import Path
 
 APP_ID = "ZoranPavlovic.OpenAmbient"
@@ -264,3 +266,139 @@ def close_instances(timeout: float = 3.0) -> int:
         except Exception:  # noqa: BLE001
             pass
     return max(before, len(procs))
+
+
+# --------------------------------------------------------------------------- eventi del sistema
+# Spegnimento, standby, blocco del PC e schermo spento: OpenAmbient li usa per spegnere le luci in dissolvenza.
+#   eventi: "shutdown" · "sleep" · "resume" · "lock" · "unlock" · "display_off" · "display_on"
+
+class SystemEvents:
+    """Finestra invisibile di Windows che riceve gli avvisi di sistema. `callback(evento)` viene chiamato
+    dal thread della finestra: per "shutdown" Windows aspetta che ritorni (le luci fanno in tempo a spegnersi)."""
+
+    def __init__(self, callback, block_reason: str = "OpenAmbient"):
+        self.callback = callback
+        self.block_reason = block_reason
+        self.hwnd = None
+        self._done_shutdown = False
+        self._thread = None
+        if sys.platform == "win32":
+            self._thread = threading.Thread(target=self._run_win, daemon=True, name="OpenAmbient-eventi")
+            self._thread.start()
+
+    def _fire(self, ev):
+        try:
+            self.callback(ev)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _run_win(self):
+        import ctypes
+        from ctypes import wintypes as w
+
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        LRESULT = ctypes.c_ssize_t
+        WNDPROC = ctypes.WINFUNCTYPE(LRESULT, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+        user32.DefWindowProcW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+        user32.DefWindowProcW.restype = LRESULT
+        user32.CreateWindowExW.restype = w.HWND
+        user32.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, ctypes.c_int, ctypes.c_int,
+                                           ctypes.c_int, ctypes.c_int, w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID]
+        user32.ShutdownBlockReasonCreate.argtypes = [w.HWND, w.LPCWSTR]
+        user32.ShutdownBlockReasonDestroy.argtypes = [w.HWND]
+        user32.RegisterPowerSettingNotification.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD]
+        user32.RegisterPowerSettingNotification.restype = w.HANDLE
+
+        WM_QUERYENDSESSION, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE = 0x0011, 0x0218, 0x02B1
+        PBT_APMSUSPEND, PBT_APMRESUMESUSPEND, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE = 4, 7, 0x12, 0x8013
+        WTS_SESSION_LOCK, WTS_SESSION_UNLOCK = 7, 8
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("a", w.DWORD), ("b", w.WORD), ("c", w.WORD), ("d", ctypes.c_ubyte * 8)]
+
+        class PBS(ctypes.Structure):      # POWERBROADCAST_SETTING
+            _fields_ = [("guid", GUID), ("length", w.DWORD), ("data", ctypes.c_ubyte * 4)]
+
+        # GUID_CONSOLE_DISPLAY_STATE {6FE69556-704A-47A0-8F24-C28D936FDA47}: 0 spento, 1 acceso, 2 attenuato
+        display_guid = GUID(0x6FE69556, 0x704A, 0x47A0, (ctypes.c_ubyte * 8)(0x8F, 0x24, 0xC2, 0x8D, 0x93, 0x6F,
+                                                                              0xDA, 0x47))
+        state = {"display": None, "resumed": 0.0}
+
+        def proc(hwnd, msg, wparam, lparam):
+            try:
+                if msg == WM_QUERYENDSESSION:
+                    if not self._done_shutdown:
+                        self._done_shutdown = True
+                        try:
+                            user32.ShutdownBlockReasonCreate(hwnd, self.block_reason)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        self._fire("shutdown")
+                        try:
+                            user32.ShutdownBlockReasonDestroy(hwnd)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    return 1
+                if msg == WM_POWERBROADCAST:
+                    if wparam == PBT_APMSUSPEND:
+                        self._fire("sleep")
+                    elif wparam in (PBT_APMRESUMESUSPEND, PBT_APMRESUMEAUTOMATIC):
+                        now = time.monotonic()
+                        if now - state["resumed"] > 5:       # Windows manda spesso entrambi gli avvisi
+                            state["resumed"] = now
+                            self._fire("resume")
+                    elif wparam == PBT_POWERSETTINGCHANGE and lparam:
+                        s = PBS.from_address(lparam)
+                        on = s.data[0] != 0
+                        if state["display"] is not None and on != state["display"]:
+                            self._fire("display_on" if on else "display_off")
+                        state["display"] = on
+                    return 1
+                if msg == WM_WTSSESSION_CHANGE:
+                    if wparam == WTS_SESSION_LOCK:
+                        self._fire("lock")
+                    elif wparam == WTS_SESSION_UNLOCK:
+                        self._fire("unlock")
+                    return 0
+            except Exception:  # noqa: BLE001
+                pass
+            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+        self._proc = WNDPROC(proc)        # tenuto in vita: Windows lo richiama finché la finestra esiste
+
+        class WNDCLASS(ctypes.Structure):
+            _fields_ = [("style", w.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+                        ("cbWndExtra", ctypes.c_int), ("hInstance", w.HINSTANCE), ("hIcon", w.HICON),
+                        ("hCursor", w.HANDLE), ("hbrBackground", w.HBRUSH), ("lpszMenuName", w.LPCWSTR),
+                        ("lpszClassName", w.LPCWSTR)]
+
+        kernel32.GetModuleHandleW.restype = w.HINSTANCE
+        hinst = kernel32.GetModuleHandleW(None)
+        wc = WNDCLASS()
+        wc.lpfnWndProc = self._proc
+        wc.hInstance = hinst
+        wc.lpszClassName = "OpenAmbientSystemEvents"
+        user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASS)]
+        user32.RegisterClassW(ctypes.byref(wc))
+        user32.GetMessageW.argtypes = [ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT]
+        user32.TranslateMessage.argtypes = [ctypes.POINTER(w.MSG)]
+        user32.DispatchMessageW.argtypes = [ctypes.POINTER(w.MSG)]
+        # finestra normale ma mai mostrata: solo le finestre "vere" ricevono l'avviso di spegnimento
+        self.hwnd = user32.CreateWindowExW(0, wc.lpszClassName, "OpenAmbient", 0, 0, 0, 0, 0,
+                                           None, None, hinst, None)
+        if not self.hwnd:
+            return
+        try:
+            wts = ctypes.windll.wtsapi32
+            wts.WTSRegisterSessionNotification.argtypes = [w.HWND, w.DWORD]
+            wts.WTSRegisterSessionNotification(self.hwnd, 0)   # blocco / sblocco
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            user32.RegisterPowerSettingNotification(self.hwnd, ctypes.byref(display_guid), 0)
+        except Exception:  # noqa: BLE001
+            pass
+        msg = w.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))

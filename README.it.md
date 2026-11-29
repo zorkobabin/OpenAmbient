@@ -135,6 +135,16 @@ ARGB mostrano il loro effetto predefinito (di solito arcobaleno). Per cambiarlo:
 controller lo ricorda all'accensione. Nelle *Settings* di OpenRGB attiva anche *Start at login*, *Start minimized*
 e *Start server*.
 
+## Luci spente quando spegni il PC
+Con *Schermo → Spegni le luci quando spegni il PC* (attivo di serie) le luci della stanza e del PC si **spengono in
+dissolvenza** (1, 2 o 4 s) quando Windows si spegne o si riavvia. Su Windows puoi spegnerle anche **in standby**,
+**quando blocchi il PC (Win+L)** o **quando lo schermo si spegne**: si riaccendono da sole, con l'ultimo profilo,
+quando risvegli o sblocchi il PC. Su macOS le luci si spengono quando chiudi l'app o spegni il Mac.
+
+**Il case resta acceso a PC spento?** Molte schede madri continuano ad alimentare i LED anche da spente. Nel BIOS
+cerca un'opzione come *illuminazione LED in sospensione/spento* (ASUS: *Advanced → Onboard Devices → RGB LED lighting
+when system is in sleep, hibernate or soft off states*) oppure attiva *ErP*.
+
 ## Note per macOS
 - Al primo uso macOS chiede il permesso **Registrazione schermo** (serve per leggere i colori) e, per il profilo
   Musica, il **Microfono**.

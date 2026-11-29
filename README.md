@@ -134,6 +134,16 @@ built-in effect (usually rainbow). To change it, in OpenRGB select the device (e
 *Static* with the color you like (or black) and press **Save To Device**: the controller remembers it at power-on.
 In OpenRGB *Settings* also enable *Start at login*, *Start minimized* and *Start server*.
 
+## Lights off when you shut down the PC
+With *Screen → Turn off the lights when you shut down the PC* (on by default) the room lights and the PC lights
+**fade out** (1, 2 or 4 s) when Windows shuts down or restarts. On Windows you can also turn them off **on sleep**,
+**when you lock the PC (Win+L)** or **when the screen turns off**: they come back on by themselves, with the last
+profile, when you wake or unlock the PC. On macOS the lights fade out when you quit the app or shut down the Mac.
+
+**Case still lit after shutdown?** Many motherboards keep the RGB headers powered when the PC is off. In the BIOS
+look for an option like *LED lighting in sleep/off state* (ASUS: *Advanced → Onboard Devices → RGB LED lighting
+when system is in sleep, hibernate or soft off states*) or enable *ErP*.
+
 ## macOS notes
 - On first use macOS asks for **Screen Recording** permission (needed to read the screen colors) and, for the
   Music profile, **Microphone** permission.
