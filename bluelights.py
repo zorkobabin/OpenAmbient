@@ -241,7 +241,8 @@ class LotusLight:
     def flush(self, timeout: float = 3.0) -> None:
         """Aspetta che l'ultimo colore sia stato inviato."""
         end = time.monotonic() + timeout
-        while self._want is not None and self._sent != self._want and time.monotonic() < end:
+        while ((self._want is not None and self._sent != self._want) or self._power is not None) \
+                and time.monotonic() < end:
             time.sleep(0.05)
 
     def info(self):

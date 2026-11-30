@@ -135,6 +135,12 @@ ARGB mostrano il loro effetto predefinito (di solito arcobaleno). Per cambiarlo:
 controller lo ricorda all'accensione. Nelle *Settings* di OpenRGB attiva anche *Start at login*, *Start minimized*
 e *Start server*.
 
+## Backup e PC nuovo
+*Luci → Esporta* salva luci, profili e impostazioni in un file `.json`. Sul PC nuovo (o dopo una reinstallazione)
+usa *Luci → Importa*: OpenAmbient si riavvia con tutto come prima. Il file contiene le chiavi di abbinamento
+(Hue, Nanoleaf, Home Assistant…), quindi tienilo per te. Su un PC nuovo controlla che le luci abbiano lo stesso
+indirizzo IP (🔍 per ricercarle) e che OpenRGB abbia le stesse zone.
+
 ## Luci spente quando spegni il PC
 Con *Schermo → Spegni le luci quando spegni il PC* (attivo di serie) le luci della stanza e del PC si **spengono in
 dissolvenza** (1, 2 o 4 s) quando Windows si spegne o si riavvia. Su Windows puoi spegnerle anche **in standby**,

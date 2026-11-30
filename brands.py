@@ -673,6 +673,32 @@ class OpenRGBLight(BaseLight):
         self.name, _, self.zone_name = cfg.light_id.partition("::")   # "dispositivo::zona" = solo quella zona
         self.dev = None
         self.target = None
+        self._checked = time.monotonic()
+
+    CHECK_S = 8.0     # ogni quanto si controlla che il dispositivo sia ancora in modalità Direct
+
+    def _watchdog(self):
+        """Alcune periferiche (es. tastiere Logitech dopo lo standby, un ricollegamento USB o se G HUB
+        riprende il controllo) escono dalla modalità Direct e restano nere: la si rimette da sola."""
+        now = time.monotonic()
+        if now - self._checked < self.CHECK_S:
+            return
+        self._checked = now
+        try:
+            d = self._get()
+            d.update()
+            if self.mode_name().lower() != "direct":
+                self._direct()
+        except Exception:  # noqa: BLE001  (dispositivo sparito/riapparso: si cerca di nuovo per nome)
+            self.dev = self.target = None
+            try:
+                _orgb_client(self.host).update()
+            except Exception:  # noqa: BLE001
+                _ORGB["client"] = None        # connessione persa (OpenRGB riavviato): ci si ricollega
+            try:
+                self._direct()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _get(self):
         if self.dev is None:
@@ -757,6 +783,7 @@ class OpenRGBLight(BaseLight):
             return RGBColor(*(int(max(0, min(255, v))) for v in c))
 
         with _ORGB["lock"]:
+            self._watchdog()
             self._get()
             t = self.target
             n = max(1, len(t.leds))

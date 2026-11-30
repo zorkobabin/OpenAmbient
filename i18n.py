@@ -405,3 +405,27 @@ EN.update({
         "The lights dim smoothly until they turn off. After sleep, lock or screen off they come back on by themselves with the last profile.",
     "Le luci si abbassano dolcemente fino a spegnersi.": "The lights dim smoothly until they turn off.",
 })
+
+EN.update({
+    "{name} accesa.": "{name} on.",
+    "{name} spenta.": "{name} off.",
+})
+
+EN.update({
+    "Esporta": "Export",
+    "Importa": "Import",
+    "Esporta configurazione": "Export configuration",
+    "Importa configurazione": "Import configuration",
+    "Backup OpenAmbient": "OpenAmbient backup",
+    "Esportate {n} luci e le impostazioni in {f}. Contiene le chiavi di abbinamento: tienilo per te.":
+        "Exported {n} lights and the settings to {f}. It contains the pairing keys: keep it private.",
+    "Impossibile importare: {e}": "Can't import: {e}",
+    "Il backup contiene {n} luci. Sostituisce le luci, i profili e le impostazioni attuali.\n\nSu un PC nuovo controlla poi che gli indirizzi IP delle luci siano gli stessi (🔍 per ricercarle) e che OpenRGB abbia le stesse zone.\n\nContinuare?":
+        "The backup contains {n} lights. It replaces the current lights, profiles and settings.\n\nOn a new PC, then check that the lights' IP addresses are the same (🔍 to search them again) and that OpenRGB has the same zones.\n\nContinue?",
+    "file troppo grande: non è un backup di OpenAmbient": "file too large: not an OpenAmbient backup",
+    "file non leggibile ({e})": "unreadable file ({e})",
+    "questo file non è un backup di OpenAmbient": "this file is not an OpenAmbient backup",
+    "backup creato da una versione più nuova: aggiorna OpenAmbient": "backup made by a newer version: update OpenAmbient",
+    "elenco luci non valido nel file": "invalid light list in the file",
+    "impostazioni non valide nel file ({e})": "invalid settings in the file ({e})",
+})

@@ -134,6 +134,12 @@ built-in effect (usually rainbow). To change it, in OpenRGB select the device (e
 *Static* with the color you like (or black) and press **Save To Device**: the controller remembers it at power-on.
 In OpenRGB *Settings* also enable *Start at login*, *Start minimized* and *Start server*.
 
+## Backup and new PC
+*Lights → Export* saves your lights, profiles and settings to a `.json` file. On the new PC (or after a reinstall)
+use *Lights → Import*: OpenAmbient restarts with everything as before. The file contains the pairing keys
+(Hue, Nanoleaf, Home Assistant…), so keep it private. On a new PC check that the lights kept the same IP address
+(🔍 to search them again) and that OpenRGB has the same zones.
+
 ## Lights off when you shut down the PC
 With *Screen → Turn off the lights when you shut down the PC* (on by default) the room lights and the PC lights
 **fade out** (1, 2 or 4 s) when Windows shuts down or restarts. On Windows you can also turn them off **on sleep**,

@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.5"
+APP_VERSION = "1.5.1"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
@@ -143,6 +143,29 @@ def neon_switch(master, text, value, command, color=CYAN):
     return sw
 
 
+class PowerToggle(ctk.CTkButton):
+    """Interruttore ON/OFF a pillola per accendere e spegnere una luce."""
+
+    def __init__(self, master, value: bool, command, width=78, height=30):
+        super().__init__(master, text="", width=width, height=height, corner_radius=height // 2, border_width=2,
+                         border_spacing=0, font=font(12, "bold", mono=True), command=self._click)
+        self._cmd = command
+        self.set(value)
+
+    def set(self, value: bool):
+        self.value = bool(value)
+        if self.value:
+            self.configure(text="●  ON", fg_color=dim(GREEN, 0.22), hover_color=dim(GREEN, 0.32),
+                           border_color=GREEN, text_color=GREEN)
+        else:
+            self.configure(text="○  OFF", fg_color=PANEL, hover_color=CARD_HI, border_color=LINE,
+                           text_color=MUTED)
+
+    def _click(self):
+        self.set(not self.value)
+        self._cmd(self.value)
+
+
 def hint(master, text, size=11, wrap=700):
     return ctk.CTkLabel(master, text=text, text_color=MUTED, font=font(size), anchor="w",
                         wraplength=wrap, justify="left")
@@ -235,7 +258,7 @@ class DeviceCard(ctk.CTkFrame):
         kind = kind_short(dev.kind)
         ctk.CTkLabel(top, text=f"{kind.upper()}  ·  {where}", text_color=MUTED, font=font(10, mono=True)).grid(
             row=1, column=1, sticky="w", padx=6)
-        neon_switch(top, "", dev.enabled, lambda v: self._set("enabled", v), GREEN).grid(row=0, column=3, padx=4)
+        PowerToggle(top, dev.enabled, lambda v: self.app.set_device_enabled(self.dev, v)).grid(row=0, column=3, padx=4)
         neon_button(top, "TEST", self._test, CYAN, width=64, height=28).grid(row=0, column=4, padx=4)
 
         # --- regolazioni essenziali
@@ -414,7 +437,8 @@ class MiniCard(ctk.CTkFrame):
         bottom = ctk.CTkFrame(self, fg_color="transparent")
         bottom.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 12))
         bottom.columnconfigure(1, weight=1)
-        neon_switch(bottom, "", dev.enabled, self._toggle, GREEN).grid(row=0, column=0, sticky="w")
+        self.power = PowerToggle(bottom, dev.enabled, self._toggle)
+        self.power.grid(row=0, column=0, sticky="w")
         self.val = ctk.CTkLabel(bottom, text=f"{dev.intensity}%", text_color=CYAN, font=font(12, "bold", mono=True))
         self.val.grid(row=0, column=1, sticky="w", padx=(4, 0))
         ctk.CTkButton(bottom, text="⋯", width=34, height=28, corner_radius=14, border_spacing=0, fg_color=PANEL,
@@ -427,19 +451,23 @@ class MiniCard(ctk.CTkFrame):
         self.refresh()
 
     def _toggle(self, v):
-        self.dev.enabled = v
-        self.app.schedule_save()
-        self.refresh()
+        self.app.set_device_enabled(self.dev, v)
 
     def refresh(self):
-        self.val.configure(text=f"{self.dev.intensity}%" if self.dev.enabled else t("spenta"),
-                           text_color=CYAN if self.dev.enabled else MUTED)
-        self.ic.configure(image=icon_img(core.default_icon(self.dev), CYAN if self.dev.enabled else MUTED, 40))
+        on = self.dev.enabled
+        self.power.set(on)
+        self.val.configure(text=f"{self.dev.intensity}%" if on else t("spenta"), text_color=CYAN if on else MUTED)
+        self.ic.configure(image=icon_img(core.default_icon(self.dev), CYAN if on else MUTED, 40))
+        self.title.configure(text_color=TEXT if on else MUTED)
+        if not on:
+            self.orb.configure(fg_color=LINE, border_color=LINE)
 
     def open(self):
         DetailDialog(self.app, self.dev)
 
     def update_preview(self, source, light, bri):
+        if not self.dev.enabled:
+            return
         k = 0.35 + 0.65 * max(0.0, min(1.0, bri / 100.0))
         self.orb.configure(fg_color=hexcolor([v * k for v in light]), border_color=hexcolor(light))
 
@@ -905,10 +933,10 @@ class App(ctk.CTk):
                      font=font(11, mono=True)).pack(side="left")
         ctk.CTkLabel(foot, text=AUTHOR, text_color=CYAN, font=font(11, "bold", mono=True)).pack(side="left")
         ctk.CTkLabel(foot, text="◥◣", text_color=MAGENTA, font=font(11, mono=True)).pack(side="right")
-        lang = ctk.CTkSegmentedButton(foot, values=["IT", "EN"], command=self.set_language, height=22, width=80,
+        lang = ctk.CTkSegmentedButton(foot, values=["IT", "EN"], command=self.set_language, height=30, width=110,
                                       selected_color=dim(CYAN, 0.45), selected_hover_color=dim(CYAN, 0.6),
                                       unselected_color=PANEL, unselected_hover_color=CARD_HI, fg_color=PANEL,
-                                      text_color=TEXT, font=font(10, "bold", mono=True))
+                                      text_color=TEXT, font=font(14, "bold", mono=True))
         lang.set(i18n.LANG.upper())
         lang.pack(side="right", padx=12)
 
@@ -940,6 +968,8 @@ class App(ctk.CTk):
         icon("🔍", self.scan, CYAN).pack(side="left", padx=(4, 8))
         icon("+", lambda: AddDialog(self), MAGENTA).pack(side="left", padx=4)
         ghost_button(bar, t("Diagnostica PC"), lambda: DiagDialog(self), 120, 32).pack(side="right", padx=4)
+        ghost_button(bar, t("Importa"), self.import_backup, 86, 32).pack(side="right", padx=4)
+        ghost_button(bar, t("Esporta"), self.export_backup, 86, 32).pack(side="right", padx=4)
         self.list = ctk.CTkScrollableFrame(tab, fg_color="transparent", corner_radius=0,
                                            scrollbar_button_color=LINE, scrollbar_button_hover_color=CYAN)
         self.list.grid(row=1, column=0, sticky="nsew")
@@ -1214,6 +1244,62 @@ class App(ctk.CTk):
             setattr(d, k, v)
         self.cfg.devices.append(d)
         return True
+
+    # ---------------------------------------------------------------- backup
+    def export_backup(self):
+        """Salva luci, profili e impostazioni in un file da reimportare (es. su un PC nuovo)."""
+        from tkinter import filedialog
+        path = filedialog.asksaveasfilename(
+            parent=self, title=t("Esporta configurazione"), defaultextension=".json",
+            initialfile=f"OpenAmbient-backup-{time.strftime('%Y-%m-%d')}.json",
+            filetypes=[(t("Backup OpenAmbient"), "*.json")])
+        if not path:
+            return
+        try:
+            n = core.export_config(self.cfg, path)
+            self.set_status(t("Esportate {n} luci e le impostazioni in {f}. Contiene le chiavi di abbinamento: "
+                              "tienilo per te.", n=n, f=path.replace("\\", "/").split("/")[-1]))
+        except Exception as e:  # noqa: BLE001
+            self.set_status(t("Errore: {e}", e=e))
+
+    def import_backup(self):
+        """Carica un backup: sostituisce luci, profili e impostazioni e riavvia l'app."""
+        from tkinter import filedialog, messagebox
+        path = filedialog.askopenfilename(parent=self, title=t("Importa configurazione"),
+                                          filetypes=[(t("Backup OpenAmbient"), "*.json"), ("*", "*")])
+        if not path:
+            return
+        try:
+            new = core.import_config(path)
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("OpenAmbient", t("Impossibile importare: {e}", e=e), parent=self)
+            return
+        if not messagebox.askyesno(
+                "OpenAmbient",
+                t("Il backup contiene {n} luci. Sostituisce le luci, i profili e le impostazioni attuali.\n\n"
+                  "Su un PC nuovo controlla poi che gli indirizzi IP delle luci siano gli stessi (🔍 per "
+                  "ricercarle) e che OpenRGB abbia le stesse zone.\n\nContinuare?", n=len(new.devices)),
+                parent=self):
+            return
+        self.engine.stop()
+        self.cfg = new
+        self._restart()             # salva e riapre OpenAmbient con la nuova configurazione
+
+    def set_device_enabled(self, d, on):
+        """Interruttore ON/OFF di una luce: la spegne o la riaccende davvero, subito."""
+        d.enabled = bool(on)
+        self.schedule_save()
+        if self.engine.running:
+            self.engine.set_enabled(d, on)
+        elif on and self.cfg.mode == "statico":
+            threading.Thread(target=core.static_light, args=(self.cfg,), kwargs={"only": [d]}, daemon=True).start()
+        else:
+            threading.Thread(target=core.device_power, args=(d, on), daemon=True).start()
+        for c in self.cards:
+            if c.dev is d:
+                c.refresh()
+        name = d.name or d.ip
+        self.set_status(t("{name} accesa.", name=name) if on else t("{name} spenta.", name=name))
 
     def devices_changed(self):
         self.rebuild_cards()

@@ -180,18 +180,99 @@ def _unprotect(value: str) -> str:
         return ""
 
 
+def _cfg_from_dict(raw: dict, unprotect=True) -> AppConfig:
+    raw = dict(raw)
+    devs = [DeviceConfig(**{k: v for k, v in d.items() if k in DeviceConfig.__dataclass_fields__})
+            for d in raw.pop("devices", [])]
+    for d in devs:
+        d.token = _unprotect(d.token) if unprotect else str(d.token or "")
+    cfg = AppConfig(**{k: v for k, v in raw.items() if k in AppConfig.__dataclass_fields__})
+    cfg.devices = devs
+    return cfg
+
+
 def load_config() -> AppConfig:
     try:
-        raw = json.loads(config_path().read_text(encoding="utf-8"))
-        devs = [DeviceConfig(**{k: v for k, v in d.items() if k in DeviceConfig.__dataclass_fields__})
-                for d in raw.pop("devices", [])]
-        for d in devs:
-            d.token = _unprotect(d.token)
-        cfg = AppConfig(**{k: v for k, v in raw.items() if k in AppConfig.__dataclass_fields__})
-        cfg.devices = devs
-        return cfg
+        return _cfg_from_dict(json.loads(config_path().read_text(encoding="utf-8")))
     except Exception:
         return AppConfig()
+
+
+# --------------------------------------------------------------------------- esporta / importa
+
+BACKUP_FORMAT = 1
+BACKUP_MAX_BYTES = 2_000_000
+
+
+def export_config(cfg: AppConfig, path, include_keys: bool = True) -> int:
+    """Salva luci, profili e impostazioni in un file .json da reimportare su un altro PC.
+    Le chiavi di abbinamento (Hue, Nanoleaf, Home Assistant…) sono in chiaro: il file va tenuto privato."""
+    data = asdict(cfg)
+    data["openrgb_path"] = ""            # percorso di questo PC: sull'altro si ricerca da solo
+    for d in data.get("devices", []):
+        if not include_keys:
+            d["token"] = ""
+    doc = {"app": "OpenAmbient", "format": BACKUP_FORMAT, "exported": time.strftime("%Y-%m-%d %H:%M"),
+           "config": data}
+    Path(path).write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    if os.name == "posix":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    return len(cfg.devices)
+
+
+def import_config(path) -> AppConfig:
+    """Legge un file esportato da OpenAmbient. Solleva ValueError se il file non è valido."""
+    p = Path(path)
+    if p.stat().st_size > BACKUP_MAX_BYTES:
+        raise ValueError(t("file troppo grande: non è un backup di OpenAmbient"))
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(t("file non leggibile ({e})", e=e)) from e
+    if not isinstance(doc, dict) or doc.get("app") != "OpenAmbient" or not isinstance(doc.get("config"), dict):
+        raise ValueError(t("questo file non è un backup di OpenAmbient"))
+    if int(doc.get("format", 0)) > BACKUP_FORMAT:
+        raise ValueError(t("backup creato da una versione più nuova: aggiorna OpenAmbient"))
+    raw = doc["config"]
+    devs = raw.get("devices", [])
+    if not isinstance(devs, list) or not all(isinstance(d, dict) and isinstance(d.get("kind"), str) for d in devs):
+        raise ValueError(t("elenco luci non valido nel file"))
+    try:
+        cfg = _cfg_from_dict(raw, unprotect=False)
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(t("impostazioni non valide nel file ({e})", e=e)) from e
+    # tipi base: un file modificato a mano non deve far cadere l'app
+    defaults = AppConfig()
+    for k in AppConfig.__dataclass_fields__:
+        if k == "devices":
+            continue
+        dv, v = getattr(defaults, k), getattr(cfg, k)
+        if isinstance(dv, bool):
+            ok = isinstance(v, bool)
+        elif isinstance(dv, (int, float)):
+            ok = isinstance(v, (int, float)) and not isinstance(v, bool)
+        else:
+            ok = isinstance(v, type(dv))
+        if not ok:
+            setattr(cfg, k, dv)
+    dd = DeviceConfig(kind="wiz", ip="")
+    for d in cfg.devices:
+        for k in DeviceConfig.__dataclass_fields__:
+            dv, v = getattr(dd, k), getattr(d, k)
+            if isinstance(dv, bool):
+                ok = isinstance(v, bool)
+            elif isinstance(dv, (int, float)):
+                ok = isinstance(v, (int, float)) and not isinstance(v, bool)
+            elif dv is None:
+                ok = True
+            else:
+                ok = isinstance(v, type(dv))
+            if not ok:
+                setattr(d, k, dv)
+    return cfg
 
 
 def save_config(cfg: AppConfig) -> None:
@@ -944,6 +1025,37 @@ class SyncEngine:
         self.measured_fps = 0.0
         self.failed: list[str] = []
         self._pending: list = []
+        self._ops: list = []          # luci accese/spente dalla scheda mentre il motore gira
+
+    def set_enabled(self, d: "DeviceConfig", on: bool) -> None:
+        """Accende o spegne una sola luce senza fermare le altre."""
+        self._ops.append((d, bool(on)))
+
+    def _apply_ops(self, states: list) -> None:
+        while self._ops:
+            d, on = self._ops.pop(0)
+            idx = next((i for i, st in enumerate(states) if st.cfg is d), None)
+            if on and idx is None:
+                self._pending = [x for x in self._pending if x is not d]
+                try:
+                    states.append(self._connect(d))
+                except Exception as e:  # noqa: BLE001
+                    self.failed.append(f"{d.name or d.kind}: {e}")
+                    self._pending.append(d)
+            elif not on:
+                self._pending = [x for x in self._pending if x is not d]
+                self.preview.pop(id(d), None)
+                if idx is not None:
+                    st = states.pop(idx)
+
+                    def off(st=st):
+                        fade_states([st], 0.6, self._send)
+                        try:
+                            st.dev.stop()
+                            st.dev.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    threading.Thread(target=off, daemon=True).start()
 
     @property
     def pending(self) -> list:
@@ -981,6 +1093,10 @@ class SyncEngine:
         return st
 
     def _retry_failed(self, states: list) -> None:
+        self._apply_ops(states)
+        self._retry_pending(states)
+
+    def _retry_pending(self, states: list) -> None:
         """Riprova le luci che all'avvio non rispondevano: utile all'accensione del PC, quando i programmi
         delle periferiche (OpenRGB, iCUE, Synapse…) partono dopo OpenAmbient."""
         now = time.monotonic()
@@ -989,6 +1105,8 @@ class SyncEngine:
         self._last_retry = now
         still, failed = [], []
         for d in self._pending:
+            if not d.enabled:
+                continue
             try:
                 states.append(self._connect(d))
             except Exception as e:  # noqa: BLE001
@@ -1252,6 +1370,24 @@ def fade_states(states, seconds: float, send) -> None:
     _parallel([lambda st=st: job(st) for st in states if st.error is None or st.rgb is not None], seconds + 3)
 
 
+def device_power(d: "DeviceConfig", on: bool) -> None:
+    """Accende/spegne subito una luce quando il motore è fermo (interruttore sulla scheda)."""
+    dev = make_device(d)
+    try:
+        if hasattr(dev, "wait_ready") and not dev.wait_ready(10.0):
+            return
+        dev.power(on)
+        if hasattr(dev, "flush"):
+            dev.flush(2.0)
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        try:
+            dev.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def lights_off(cfg: AppConfig, seconds: float = 0.0, white: tuple | None = None) -> None:
     """Spegne tutte le luci attive quando il motore è fermo. Con `white` = (kelvin, intensità) parte da
     quella luce fissa e la abbassa in dissolvenza (profili Lavoro / Relax)."""
@@ -1297,12 +1433,12 @@ def test_device(cfg: DeviceConfig) -> str:
 
 # --------------------------------------------------------------------------- luce fissa (Lavoro / Relax)
 
-def static_light(cfg: AppConfig, kelvin: int | None = None, bri: int | None = None) -> None:
-    """Luce bianca normale da stanza su tutte le luci attive."""
+def static_light(cfg: AppConfig, kelvin: int | None = None, bri: int | None = None, only=None) -> None:
+    """Luce bianca normale da stanza su tutte le luci attive (o solo su `only`)."""
     kelvin = kelvin or cfg.static_temp
     bri = bri or cfg.static_bri
     # le strisce Bluetooth per ultime: il collegamento richiede qualche secondo
-    for d in sorted(cfg.devices, key=lambda x: x.kind == "lotus"):
+    for d in sorted(only or cfg.devices, key=lambda x: x.kind == "lotus"):
         if not d.enabled:
             continue
         dev = make_device(d)
