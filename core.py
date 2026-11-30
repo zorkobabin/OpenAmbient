@@ -59,6 +59,8 @@ class DeviceConfig:
     wb_r: int = 100                 # bilanciamento colore dei LED di questa luce (guadagno % per canale)
     wb_g: int = 100
     wb_b: int = 100
+    map_x: float = -1.0             # posizione sulla mappa della stanza (0-1; -1 = automatica dalla zona)
+    map_y: float = -1.0
 
     @property
     def uid(self) -> str:
@@ -97,6 +99,8 @@ class AppConfig:
     off_lock: bool = False         # … quando si blocca il PC (Win+L)
     off_display: bool = False      # … quando lo schermo si spegne da solo
     fade_s: float = 2.0            # durata della dissolvenza allo spegnimento del PC (secondi)
+    close_to_tray: bool = True     # Windows: la X nasconde la finestra, OpenAmbient resta vicino all'orologio
+    tray_hint_shown: bool = False
     devices: list = field(default_factory=list)
 
     def device_objs(self) -> list[DeviceConfig]:

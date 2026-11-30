@@ -134,6 +134,15 @@ built-in effect (usually rainbow). To change it, in OpenRGB select the device (e
 *Static* with the color you like (or black) and press **Save To Device**: the controller remembers it at power-on.
 In OpenRGB *Settings* also enable *Start at login*, *Start minimized* and *Start server*.
 
+## Room map
+The *Map* tab shows the monitor seen from the front: drag each light to where it really is (left, right, above,
+below, close to the edge, or in the *whole screen* box). The position picks the screen zone the light follows, and
+the dots show the live color.
+
+## Icon next to the clock (Windows)
+Closing the window keeps OpenAmbient running next to the clock: right-click the icon to start/stop, switch profile,
+open the window or quit. You can turn this off in *Screen*.
+
 ## Backup and new PC
 *Lights → Export* saves your lights, profiles and settings to a `.json` file. On the new PC (or after a reinstall)
 use *Lights → Import*: OpenAmbient restarts with everything as before. The file contains the pairing keys

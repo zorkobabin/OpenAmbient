@@ -135,6 +135,15 @@ ARGB mostrano il loro effetto predefinito (di solito arcobaleno). Per cambiarlo:
 controller lo ricorda all'accensione. Nelle *Settings* di OpenRGB attiva anche *Start at login*, *Start minimized*
 e *Start server*.
 
+## Mappa della stanza
+La scheda *Mappa* mostra il monitor visto di fronte: trascina ogni luce dove si trova davvero (a sinistra, a destra,
+sopra, sotto, vicino al bordo, o nel riquadro *tutto lo schermo*). La posizione sceglie la zona dello schermo che la
+luce segue, e i pallini mostrano il colore dal vivo.
+
+## Icona vicino all'orologio (Windows)
+Chiudendo la finestra OpenAmbient resta attivo vicino all'orologio: clic destro sull'icona per avviare/fermare,
+cambiare profilo, aprire la finestra o uscire. Puoi disattivarlo in *Schermo*.
+
 ## Backup e PC nuovo
 *Luci → Esporta* salva luci, profili e impostazioni in un file `.json`. Sul PC nuovo (o dopo una reinstallazione)
 usa *Luci → Importa*: OpenAmbient si riavvia con tutto come prima. Il file contiene le chiavi di abbinamento

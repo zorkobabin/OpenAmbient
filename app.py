@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
@@ -141,6 +141,38 @@ def neon_switch(master, text, value, command, color=CYAN):
         sw.select()
     sw.configure(command=lambda: command(bool(sw.get())))
     return sw
+
+
+PC_DEVICE_KINDS = {"openrgb", "bequiet", "asus", "razer", "logitech", "corsair"}
+
+
+def is_pc_device(d) -> bool:
+    """Luci del computer (periferiche, RAM, ventole…) invece che della stanza."""
+    return d.kind in PC_DEVICE_KINDS or d.ip == "local"
+
+
+class Toast(ctk.CTkFrame):
+    """Avviso che compare in basso e sparisce da solo."""
+
+    def __init__(self, master):
+        super().__init__(master, corner_radius=12, fg_color=CARD_HI, border_width=1, border_color=CYAN)
+        self.lbl = ctk.CTkLabel(self, text="", text_color=TEXT, font=font(12, "bold"), wraplength=560,
+                                justify="left")
+        self.lbl.pack(padx=16, pady=9)
+        self._job = None
+
+    def show(self, text, color=CYAN, ms=3500):
+        self.lbl.configure(text=text)
+        self.configure(border_color=color)
+        self.place(relx=0.5, rely=1.0, y=-54, anchor="s")
+        self.lift()
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(ms, self.hide)
+
+    def hide(self):
+        self._job = None
+        self.place_forget()
 
 
 class PowerToggle(ctk.CTkButton):
@@ -444,6 +476,9 @@ class MiniCard(ctk.CTkFrame):
         ctk.CTkButton(bottom, text="⋯", width=34, height=28, corner_radius=14, border_spacing=0, fg_color=PANEL,
                       hover_color=CARD_HI,
                       text_color=MUTED, font=font(15, "bold"), command=self.open).grid(row=0, column=2, sticky="e")
+        # barra luminosa: il colore che la luce sta mostrando adesso
+        self.glow = ctk.CTkFrame(self, height=4, corner_radius=2, fg_color=LINE)
+        self.glow.place(relx=0.5, rely=1.0, y=-5, relwidth=0.84, anchor="s")
         for w in (self, self.orb, self.ic, left, self.title, self.kind):
             w.bind("<Button-1>", lambda e: self.open())
             w.bind("<Enter>", lambda e: self.configure(border_color=dim(CYAN, 0.7)))
@@ -460,7 +495,11 @@ class MiniCard(ctk.CTkFrame):
         self.ic.configure(image=icon_img(core.default_icon(self.dev), CYAN if on else MUTED, 40))
         self.title.configure(text_color=TEXT if on else MUTED)
         if not on:
-            self.orb.configure(fg_color=LINE, border_color=LINE)
+            self.clear_preview()
+
+    def clear_preview(self):
+        self.orb.configure(fg_color=LINE, border_color=LINE)
+        self.glow.configure(fg_color=LINE)
 
     def open(self):
         DetailDialog(self.app, self.dev)
@@ -469,7 +508,183 @@ class MiniCard(ctk.CTkFrame):
         if not self.dev.enabled:
             return
         k = 0.35 + 0.65 * max(0.0, min(1.0, bri / 100.0))
-        self.orb.configure(fg_color=hexcolor([v * k for v in light]), border_color=hexcolor(light))
+        c = hexcolor([v * k for v in light])
+        self.orb.configure(fg_color=c, border_color=hexcolor(light))
+        self.glow.configure(fg_color=c)
+
+
+# ============================================================================ mappa della stanza
+
+class RoomMap(ctk.CTkFrame):
+    """Vista frontale della scrivania: lo schermo al centro e le luci attorno, da trascinare dove sono
+    davvero. La posizione sceglie da sola la zona dello schermo da cui la luce prende il colore."""
+
+    SCREEN = (0.34, 0.26, 0.66, 0.66)          # x0, y0, x1, y1 (frazioni dell'area)
+    WHOLE = (0.015, 0.03, 0.235, 0.5)           # riquadro "tutto lo schermo"
+    BAND = 0.075                                 # spessore della fascia "bordo" (frazione della larghezza)
+    HOME = {"intero": (0.125, 0.15), "centro": (0.5, 0.46), "sinistra": (0.15, 0.62), "destra": (0.86, 0.46),
+            "alto": (0.5, 0.06), "basso": (0.5, 0.84), "bordo sinistro": (0.30, 0.46),
+            "bordo destro": (0.70, 0.46), "bordo alto": (0.5, 0.165), "bordo basso": (0.5, 0.71)}
+
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        hint(self, t("Trascina ogni luce dove si trova rispetto al monitor: prende il colore da quella parte "
+                     "dello schermo. Vicino al bordo usa solo la fascia esterna; nel riquadro in alto a sinistra "
+                     "segue tutto lo schermo. Clic su una luce per aprirne le impostazioni."), 11, 760).grid(
+            row=0, column=0, sticky="w", padx=6, pady=(0, 6))
+        import tkinter as tk
+        self.cv = tk.Canvas(self, bg=BG, highlightthickness=1, highlightbackground=LINE, bd=0)
+        self.cv.grid(row=1, column=0, sticky="nsew")
+        self.cv.bind("<Configure>", lambda e: self.redraw())
+        self.items = {}            # id(dev) -> (cerchio, etichetta, dev)
+        self._drag = None
+        self.cv.tag_bind("light", "<ButtonPress-1>", self._press)
+        self.cv.tag_bind("light", "<B1-Motion>", self._move)
+        self.cv.tag_bind("light", "<ButtonRelease-1>", self._release)
+
+    # geometria
+    def _wh(self):
+        return max(200, self.cv.winfo_width()), max(160, self.cv.winfo_height())
+
+    def zone_at(self, fx, fy):
+        w, h = self._wh()
+        x0, y0, x1, y1 = self.SCREEN
+        wx0, wy0, wx1, wy1 = self.WHOLE
+        if wx0 <= fx <= wx1 and wy0 <= fy <= wy1:
+            return "intero"
+        if x0 <= fx <= x1 and y0 <= fy <= y1:
+            return "centro"
+        dx = max(x0 - fx, 0, fx - x1) * w            # distanza dallo schermo in pixel
+        dy = max(y0 - fy, 0, fy - y1) * h
+        band = self.BAND * w
+        if max(dx, dy) <= band:
+            if dx >= dy:
+                return "bordo sinistro" if fx < x0 else "bordo destro"
+            return "bordo alto" if fy < y0 else "bordo basso"
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        ax, ay = (fx - cx) / ((x1 - x0) / 2), (fy - cy) / ((y1 - y0) / 2)
+        if abs(ax) >= abs(ay):
+            return "sinistra" if ax < 0 else "destra"
+        return "alto" if ay < 0 else "basso"
+
+    def _pos(self, d, i_in_zone):
+        if 0 <= d.map_x <= 1 and 0 <= d.map_y <= 1:
+            return d.map_x, d.map_y
+        fx, fy = self.HOME.get(d.zone, self.HOME["intero"])
+        if d.zone == "intero":          # in colonna dentro il riquadro, poi una seconda colonna
+            col, r = divmod(i_in_zone, 3)
+            return min(0.2, fx - (0.05 if i_in_zone >= 3 else 0) + col * 0.1), fy + r * 0.125
+        off = ((i_in_zone + 1) // 2) * (1 if i_in_zone % 2 else -1)
+        if d.zone in ("alto", "basso", "bordo alto", "bordo basso", "centro"):
+            return min(0.97, max(0.03, fx + off * 0.07)), fy
+        return fx, min(0.95, max(0.05, fy + off * 0.11))
+
+    # disegno
+    def redraw(self):
+        cv = self.cv
+        cv.delete("all")
+        self.items = {}
+        w, h = self._wh()
+        x0, y0, x1, y1 = self.SCREEN
+        band = self.BAND * w
+        # fascia "bordo"
+        cv.create_rectangle(x0 * w - band, y0 * h - band, x1 * w + band, y1 * h + band, outline=dim(CYAN, 0.35),
+                            dash=(4, 4))
+        # schermo
+        cv.create_rectangle(x0 * w, y0 * h, x1 * w, y1 * h, fill=PANEL, outline=CYAN, width=2)
+        cv.create_text((x0 + x1) / 2 * w, (y0 + y1) / 2 * h, text=t("SCHERMO"), fill=dim(CYAN, 0.5),
+                       font=(_MONO, 13, "bold"))
+        # piede e scrivania
+        cx = (x0 + x1) / 2 * w
+        cv.create_rectangle(cx - 10, y1 * h, cx + 10, y1 * h + band * 0.9, fill=LINE, outline="")
+        cv.create_line(0.04 * w, 0.95 * h, 0.96 * w, 0.95 * h, fill=LINE, width=3)
+        # etichette delle zone esterne
+        for z, (fx, fy) in (("sinistra", (0.07, 0.9)), ("destra", (0.93, 0.9)), ("alto", (0.72, 0.035)),
+                            ("basso", (0.72, 0.92))):
+            cv.create_text(fx * w, fy * h, text=t(z).upper(), fill=dim(MUTED, 0.6), font=(_MONO, 9))
+        wx0, wy0, wx1, wy1 = self.WHOLE
+        cv.create_rectangle(wx0 * w, wy0 * h, wx1 * w, wy1 * h, outline=dim(MAGENTA, 0.6), dash=(3, 3))
+        cv.create_text((wx0 + wx1) / 2 * w, wy0 * h + 10, text=t("TUTTO LO SCHERMO"), fill=dim(MAGENTA, 0.8),
+                       font=(_MONO, 8, "bold"))
+        # luci
+        seen = {}
+        for d in self.app.cfg.devices:
+            i = seen.get(d.zone, 0)
+            seen[d.zone] = i + 1
+            fx, fy = self._pos(d, i)
+            self._draw_light(d, fx * w, fy * h)
+
+    def _draw_light(self, d, x, y):
+        cv, r = self.cv, 13
+        on = d.enabled
+        tag = f"d{id(d)}"
+        dot = cv.create_oval(x - r, y - r, x + r, y + r, fill=CARD if on else BG,
+                             outline=CYAN if on else LINE, width=2, tags=("light", tag))
+        name = d.name or d.ip
+        name = name if len(name) <= 18 else name[:17] + "…"
+        lbl = cv.create_text(x, y + r + 9, text=name, fill=TEXT if on else MUTED, font=(_FONT, 9, "bold"),
+                             tags=("light", tag))
+        zl = cv.create_text(x, y + r + 21, text=t(d.zone), fill=dim(CYAN, 0.6) if on else LINE,
+                            font=(_MONO, 8), tags=("light", tag))
+        self.items[id(d)] = (dot, lbl, zl, d)
+
+    def update_live(self, preview):
+        for key, (dot, _l, _z, d) in self.items.items():
+            p = preview.get(key) if d.enabled else None
+            try:
+                if p:
+                    _src, light, bri = p
+                    k = 0.35 + 0.65 * max(0.0, min(1.0, bri / 100.0))
+                    self.cv.itemconfigure(dot, fill=hexcolor([v * k for v in light]), outline=hexcolor(light))
+                elif d.enabled:
+                    self.cv.itemconfigure(dot, fill=CARD, outline=CYAN)
+            except Exception:  # noqa: BLE001
+                pass
+
+    # trascinamento
+    def _find(self, event):
+        cur = self.cv.find_withtag("current")
+        for key, (dot, lbl, zl, d) in self.items.items():
+            if cur and cur[0] in (dot, lbl, zl):
+                return key, d
+        return None, None
+
+    def _press(self, event):
+        key, d = self._find(event)
+        if d is not None:
+            self._drag = (key, d, event.x, event.y, event.x, event.y)
+
+    def _move(self, event):
+        if not self._drag:
+            return
+        key, d, sx, sy, lx, ly = self._drag
+        w, h = self._wh()
+        x = min(max(event.x, 14), w - 14)
+        y = min(max(event.y, 14), h - 34)
+        for it in self.items[key][:3]:
+            self.cv.move(it, x - lx, y - ly)
+        z = self.zone_at(x / w, y / h)
+        self.cv.itemconfigure(self.items[key][2], text=t(z), fill=AMBER)
+        self._drag = (key, d, sx, sy, x, y)
+
+    def _release(self, event):
+        if not self._drag:
+            return
+        key, d, sx, sy, x, y = self._drag
+        self._drag = None
+        if abs(x - sx) + abs(y - sy) < 5:          # clic senza spostare: apre le impostazioni
+            DetailDialog(self.app, d)
+            return
+        w, h = self._wh()
+        d.map_x, d.map_y = round(x / w, 4), round(y / h, 4)
+        old, d.zone = d.zone, self.zone_at(x / w, y / h)
+        self.app.schedule_save()
+        self.redraw()
+        if old != d.zone:
+            self.app.notify(t("{name}: ora segue la zona «{zone}».", name=d.name or d.ip, zone=t(d.zone)))
 
 
 # ============================================================================ finestre secondarie
@@ -880,6 +1095,9 @@ class App(ctk.CTk):
             side="left", pady=(10, 0))
         self.btn = neon_button(head, t("▶  AVVIA"), self.toggle, GREEN, 130, 40, filled=True)
         self.btn.grid(row=0, column=2)
+        self.live = ctk.CTkLabel(head, text="", text_color=GREEN, font=font(12, "bold", mono=True))
+        self.live.grid(row=0, column=1, sticky="e", padx=(0, 14))
+        self._live_blink = False
         self.status = ctk.CTkLabel(head, text=t("> pronto"), text_color=MUTED, font=font(11, mono=True),
                                    wraplength=760, justify="left", anchor="w")
         self.status.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(6, 0))
@@ -920,9 +1138,14 @@ class App(ctk.CTk):
                                    segmented_button_unselected_color=BG,
                                    segmented_button_unselected_hover_color=CARD_HI, text_color=TEXT)
         self.tabs.grid(row=4, column=0, sticky="nsew", padx=16, pady=(8, 4))
-        for name in ("Luci", "Schermo", "Lavoro e Relax", "Profili"):
+        for name in ("Luci", "Mappa", "Schermo", "Lavoro e Relax", "Profili"):
             self.tabs.add(t(name))
         self.build_lights_tab()
+        mtab = self.tabs.tab(t("Mappa"))
+        mtab.columnconfigure(0, weight=1)
+        mtab.rowconfigure(0, weight=1)
+        self.room_map = RoomMap(mtab, self)
+        self.room_map.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
         self.build_settings_tabs()
 
         # --- firma
@@ -940,6 +1163,7 @@ class App(ctk.CTk):
         lang.set(i18n.LANG.upper())
         lang.pack(side="right", padx=12)
 
+        self.toast = Toast(self)
         self.refresh_profiles()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(150, self.tick)
@@ -952,6 +1176,8 @@ class App(ctk.CTk):
         self._restore = None
         self._off_mutex = threading.Lock()
         self.sysev = sysint.SystemEvents(self._system_event, t("OpenAmbient sta spegnendo le luci…"))
+        import tray
+        self.tray = tray.Tray(self, core.resource_path("openambient.png"), list(core.BUILTIN_PROFILES))
         if sys.platform == "darwin":
             self.createcommand("::tk::mac::Quit", self._mac_quit)
 
@@ -1083,6 +1309,11 @@ class App(ctk.CTk):
                 neon_switch(o2, label, getattr(c, key), lambda v, k=key: self._gset(k, v), GREEN).pack(
                     side="left", padx=(0, 20))
             nxt += 1
+            o3 = ctk.CTkFrame(tab, fg_color="transparent")
+            o3.grid(row=nxt, column=0, sticky="w", padx=10, pady=(10, 0))
+            neon_switch(o3, t("Chiudendo la finestra resta attivo vicino all'orologio"), c.close_to_tray,
+                        lambda v: self._gset("close_to_tray", v), CYAN).pack(side="left")
+            nxt += 1
         hint(tab, t("Le luci si abbassano dolcemente fino a spegnersi. Dopo standby, blocco o schermo spento si "
                     "riaccendono da sole con l'ultimo profilo.") if not mac else
              t("Le luci si abbassano dolcemente fino a spegnersi."), 10).grid(row=nxt, column=0, sticky="w", padx=12)
@@ -1194,6 +1425,13 @@ class App(ctk.CTk):
     def set_status(self, text):
         self.status.configure(text=f"> {text}")
 
+    def notify(self, text, color=CYAN, ms=3500):
+        """Avviso a scomparsa per le azioni (luce accesa/spenta, backup…)."""
+        try:
+            self.toast.show(text, color, ms)
+        except Exception:  # noqa: BLE001
+            self.set_status(text)
+
     def _gset(self, key, value):
         setattr(self.cfg, key, value)
         self.schedule_save()
@@ -1215,9 +1453,10 @@ class App(ctk.CTk):
         self._save_job = self.after(600, lambda: core.save_config(self.cfg))
 
     def rebuild_cards(self):
-        for c in self.cards:
+        for c in self.cards + getattr(self, "cards_heads", []):
             c.destroy()
         self.cards = []
+        self.cards_heads = []
         if self.empty:
             self.empty.destroy()
             self.empty = None
@@ -1226,10 +1465,29 @@ class App(ctk.CTk):
                                       text_color=MUTED, font=font(13, mono=True))
             self.empty.grid(row=0, column=0, columnspan=3, pady=40)
             return
-        for i, d in enumerate(self.cfg.devices):
-            card = MiniCard(self.list, self, d)
-            card.grid(row=i // 3, column=i % 3, sticky="ew", pady=7, padx=7)
-            self.cards.append(card)
+        row = 0
+        self.group_toggles = {}
+        for key, title in (("room", t("STANZA")), ("pc", t("PC"))):
+            devs = [d for d in self.cfg.devices if is_pc_device(d) == (key == "pc")]
+            if not devs:
+                continue
+            head = ctk.CTkFrame(self.list, fg_color="transparent")
+            head.grid(row=row, column=0, columnspan=3, sticky="ew", padx=8, pady=(10 if row else 2, 2))
+            head.columnconfigure(1, weight=1)
+            ctk.CTkLabel(head, text=f"{title}  ·  {len(devs)}", text_color=dim(CYAN, 0.8),
+                         font=font(12, "bold", mono=True)).grid(row=0, column=0, sticky="w")
+            ctk.CTkFrame(head, height=1, fg_color=LINE).grid(row=0, column=1, sticky="ew", padx=12)
+            tg = PowerToggle(head, any(d.enabled for d in devs),
+                             lambda v, ds=devs: self.set_group_enabled(ds, v), width=72, height=26)
+            tg.grid(row=0, column=2, sticky="e")
+            self.group_toggles[key] = (tg, devs)
+            self.cards_heads.append(head)
+            row += 1
+            for i, d in enumerate(devs):
+                card = MiniCard(self.list, self, d)
+                card.grid(row=row + i // 3, column=i % 3, sticky="ew", pady=7, padx=7)
+                self.cards.append(card)
+            row += (len(devs) + 2) // 3
 
     def known_token(self, kind, addr):
         for d in self.cfg.devices:
@@ -1257,8 +1515,8 @@ class App(ctk.CTk):
             return
         try:
             n = core.export_config(self.cfg, path)
-            self.set_status(t("Esportate {n} luci e le impostazioni in {f}. Contiene le chiavi di abbinamento: "
-                              "tienilo per te.", n=n, f=path.replace("\\", "/").split("/")[-1]))
+            self.notify(t("Esportate {n} luci e le impostazioni in {f}. Contiene le chiavi di abbinamento: "
+                          "tienilo per te.", n=n, f=path.replace("\\", "/").split("/")[-1]), GREEN, 6000)
         except Exception as e:  # noqa: BLE001
             self.set_status(t("Errore: {e}", e=e))
 
@@ -1285,7 +1543,20 @@ class App(ctk.CTk):
         self.cfg = new
         self._restart()             # salva e riapre OpenAmbient con la nuova configurazione
 
-    def set_device_enabled(self, d, on):
+    def set_group_enabled(self, devs, on):
+        for d in devs:
+            if d.enabled != bool(on):
+                self.set_device_enabled(d, on, quiet=True)
+        self.notify(t("Tutte le luci accese.") if on else t("Tutte le luci del gruppo spente."))
+
+    def _refresh_group_toggles(self):
+        for tg, devs in getattr(self, "group_toggles", {}).values():
+            try:
+                tg.set(any(d.enabled for d in devs))
+            except Exception:  # noqa: BLE001
+                pass
+
+    def set_device_enabled(self, d, on, quiet=False):
         """Interruttore ON/OFF di una luce: la spegne o la riaccende davvero, subito."""
         d.enabled = bool(on)
         self.schedule_save()
@@ -1298,11 +1569,18 @@ class App(ctk.CTk):
         for c in self.cards:
             if c.dev is d:
                 c.refresh()
-        name = d.name or d.ip
-        self.set_status(t("{name} accesa.", name=name) if on else t("{name} spenta.", name=name))
+        self._refresh_group_toggles()
+        if hasattr(self, "room_map"):
+            self.room_map.redraw()
+        if not quiet:
+            name = d.name or d.ip
+            self.notify(t("{name} accesa.", name=name) if on else t("{name} spenta.", name=name),
+                        GREEN if on else MUTED)
 
     def devices_changed(self):
         self.rebuild_cards()
+        if hasattr(self, "room_map"):
+            self.room_map.redraw()
         core.save_config(self.cfg)
         if self.engine.running:
             self.restart_engine()
@@ -1430,10 +1708,14 @@ class App(ctk.CTk):
     def start_engine(self):
         self.engine = core.SyncEngine(self.cfg)
         self.engine.start()
+        if getattr(self, "tray", None) is not None:
+            self.tray.refresh()
         self.btn.configure(text=t("■  FERMA"), fg_color=MAGENTA, border_color=MAGENTA, hover_color=dim(MAGENTA, 0.75))
 
     def stop_engine(self):
         self.engine.stop()
+        if getattr(self, "tray", None) is not None:
+            self.tray.refresh()
         self.btn.configure(text=t("▶  AVVIA"), fg_color=GREEN, border_color=GREEN, hover_color=dim(GREEN, 0.75))
 
     def toggle(self):
@@ -1455,8 +1737,11 @@ class App(ctk.CTk):
             music = self.cfg.mode == "musica"
             what = t("musica") if music else t("schermo")
             saving = t(" · risparmio (schermo fermo)") if getattr(self.engine, "idle", False) and not music else ""
-            self.set_status(t("{profile} · sync {what} · {fps} agg/s", profile=t(self.cfg.profile).lower(), what=what,
-                              fps=f"{self.engine.measured_fps:.0f}") + saving)
+            self.set_status(t("{profile} · sync {what}", profile=t(self.cfg.profile).lower(), what=what) + saving)
+            self._live_blink = int(time.monotonic() * 1.5) % 2 == 0
+            fps = self.engine.measured_fps
+            self.live.configure(text=("●" if self._live_blink or fps < 1 else "○") + f"  LIVE · {fps:.0f} fps",
+                                text_color=GREEN if fps >= 5 else AMBER)
             for card in self.cards:
                 p = self.engine.preview.get(id(card.dev))
                 if p:
@@ -1471,7 +1756,14 @@ class App(ctk.CTk):
         elif self.btn.cget("text").startswith("■"):
             self.stop_engine()
             self.set_status(self.engine.status)
-        self.after(100, self.tick)
+        if not self.engine.running and self.live.cget("text"):
+            self.live.configure(text="")
+            for card in self.cards:
+                if card.dev.enabled:
+                    card.clear_preview()
+        if hasattr(self, "room_map"):
+            self.room_map.update_live(self.engine.preview if self.engine.running else {})
+        self.after(100 if self.engine.running else 250, self.tick)
 
     # ------------------------------------------------------------------ avvisi
     SOFTWARE = {"corsair": "iCUE (con «Abilita SDK»)", "razer": "Razer Synapse", "logitech": "Logitech G HUB",
@@ -1590,17 +1882,40 @@ class App(ctk.CTk):
             cmd = [sys.executable, "--restart"]
         else:
             cmd = [sys.executable, os.path.abspath(__file__), "--restart"]
+        if getattr(self, "tray", None) is not None:
+            self.tray.stop()
         if self.lock is not None:
             self.lock.release()          # la nuova copia può prendere il lucchetto
         subprocess.Popen(cmd, close_fds=True)
         self.destroy()
 
     def on_close(self):
+        """X della finestra: con l'icona vicino all'orologio la finestra si nasconde e le luci continuano."""
+        if getattr(self, "tray", None) is not None and self.tray.ok and self.cfg.close_to_tray:
+            self.withdraw()
+            if not self.cfg.tray_hint_shown:
+                self.cfg.tray_hint_shown = True
+                self.schedule_save()
+                self.tray.notify(t("OpenAmbient continua a funzionare qui. Clic destro sull'icona per "
+                                   "fermarlo o uscire."))
+            return
+        self.quit_app()
+
+    def quit_app(self):
         self.engine.stop()
         core.save_config(self.cfg)
+        if getattr(self, "tray", None) is not None:
+            self.tray.stop()
         if self.lock is not None:
             self.lock.release()
         self.destroy()
+
+    def show_window(self):
+        self.deiconify()
+        self.lift()
+        self.attributes("-topmost", True)
+        self.after(400, lambda: self.attributes("-topmost", False))
+        self.focus_force()
 
     # ---------------------------------------------------------------- spegnimento del PC
     OFF_EVENTS = {"shutdown": "off_shutdown", "sleep": "off_sleep", "lock": "off_lock", "display_off": "off_display"}
@@ -1648,6 +1963,7 @@ class App(ctk.CTk):
     def _show_stopped(self):
         self.btn.configure(text=t("▶  AVVIA"), fg_color=GREEN, border_color=GREEN, hover_color=dim(GREEN, 0.75))
         self.set_status(t("luci spente (PC in pausa)."))
+        self.notify(t("luci spente (PC in pausa)."), MUTED)
 
     def _restore_lights(self, what):
         if self._off_reasons:
@@ -1664,7 +1980,7 @@ class App(ctk.CTk):
         """macOS: chiusura dell'app o spegnimento del Mac."""
         if self.cfg.off_shutdown:
             self._lights_off(self.cfg.fade_s, "shutdown")
-        self.on_close()
+        self.quit_app()
 
     def poll_commands(self):
         """Comandi da un secondo avvio di OpenAmbient: mostra la finestra o chiudi."""
@@ -1677,13 +1993,9 @@ class App(ctk.CTk):
             while self.lock.commands:
                 cmd = self.lock.commands.pop(0)
                 if cmd == "SHOW":
-                    self.deiconify()
-                    self.lift()
-                    self.attributes("-topmost", True)
-                    self.after(400, lambda: self.attributes("-topmost", False))
-                    self.focus_force()
+                    self.show_window()
                 elif cmd == "QUIT":
-                    self.on_close()
+                    self.quit_app()
                     return
         self.after(300, self.poll_commands)
 
@@ -1761,6 +2073,6 @@ if __name__ == "__main__":
     app = App(autostart=auto, lock=lock)
     sysint.refresh_autostart()
     if auto:
-        app.after(300, app.iconify)
+        app.after(300, app.withdraw if app.tray.ok and app.cfg.close_to_tray else app.iconify)
         app.after(AUTOSTART_DELAY_MS, app._autostart_resume)
     app.mainloop()

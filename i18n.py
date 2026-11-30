@@ -429,3 +429,24 @@ EN.update({
     "elenco luci non valido nel file": "invalid light list in the file",
     "impostazioni non valide nel file ({e})": "invalid settings in the file ({e})",
 })
+
+EN.update({
+    "STANZA": "ROOM",
+    "Tutte le luci accese.": "All lights on.",
+    "Tutte le luci del gruppo spente.": "All lights in the group off.",
+    "Mappa": "Map",
+    "SCHERMO": "SCREEN",
+    "TUTTO LO SCHERMO": "WHOLE SCREEN",
+    "Trascina ogni luce dove si trova rispetto al monitor: prende il colore da quella parte dello schermo. Vicino al bordo usa solo la fascia esterna; nel riquadro in alto a sinistra segue tutto lo schermo. Clic su una luce per aprirne le impostazioni.":
+        "Drag each light to where it is relative to the monitor: it takes the color from that part of the screen. Close to the edge it uses only the outer strip; in the top-left box it follows the whole screen. Click a light to open its settings.",
+    "{name}: ora segue la zona «{zone}».": "{name}: now follows the «{zone}» zone.",
+    "{profile} · sync {what}": "{profile} · sync {what}",
+    "Apri OpenAmbient": "Open OpenAmbient",
+    "■  Ferma": "■  Stop",
+    "▶  Avvia": "▶  Start",
+    "Profilo": "Profile",
+    "Esci": "Quit",
+    "OpenAmbient continua a funzionare qui. Clic destro sull'icona per fermarlo o uscire.":
+        "OpenAmbient keeps running here. Right-click the icon to stop it or quit.",
+    "Chiudendo la finestra resta attivo vicino all'orologio": "Keep running next to the clock when the window is closed",
+})
