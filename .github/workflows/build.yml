@@ -30,7 +30,7 @@ jobs:
           pyinstaller --noconfirm --clean --windowed --name OpenAmbient --icon openambient.ico
           --add-data "openambient.ico;." --add-data "openambient.png;." --add-data "icons;icons" --collect-all customtkinter --collect-all openrgb --collect-all cuesdk
           --collect-all pyaudiowpatch --collect-all bleak --collect-all winrt --hidden-import win32com.client --hidden-import pythoncom
-          --hidden-import win32crypt --hidden-import winreg app.py
+          --hidden-import win32crypt --hidden-import winreg --hidden-import pystray._win32 app.py
       - name: Pacchetto portable
         shell: pwsh
         run: |
