@@ -101,6 +101,8 @@ class AppConfig:
     fade_s: float = 2.0            # durata della dissolvenza allo spegnimento del PC (secondi)
     close_to_tray: bool = True     # Windows: la X nasconde la finestra, OpenAmbient resta vicino all'orologio
     tray_hint_shown: bool = False
+    check_updates: bool = True     # all'avvio controlla se su GitHub c'è una versione nuova (solo avviso)
+    skip_version: str = ""         # versione per cui l'utente ha scelto «Ignora»
     devices: list = field(default_factory=list)
 
     def device_objs(self) -> list[DeviceConfig]:
@@ -130,18 +132,22 @@ def _user_data_base() -> Path:
 
 
 def data_dir() -> Path:
-    """Versione portable: se accanto all'app c'è il file «portable.txt», i dati restano nella sottocartella
-    «data» (si porta tutto su chiavetta). Altrimenti: Windows %APPDATA%\\OpenAmbient,
-    macOS ~/Library/Application Support/OpenAmbient."""
+    """Di norma: Windows %APPDATA%\\OpenAmbient, macOS ~/Library/Application Support/OpenAmbient
+    (le impostazioni sopravvivono a un aggiornamento che sostituisce la cartella dell'app).
+    Modalità chiavetta: se accanto all'app crei il file «portable.txt», i dati restano nella sottocartella «data»."""
     if (app_dir() / "portable.txt").exists():
         p = app_dir() / "data"
     else:
         base = _user_data_base()
         p = base / "OpenAmbient"
-        old = base / "AmbiScapePC"                       # migrazione dalle versioni precedenti
-        if not p.exists() and (old / "config.json").exists():
-            p.mkdir(parents=True, exist_ok=True)
-            (p / "config.json").write_bytes((old / "config.json").read_bytes())
+        # migrazione dalle versioni precedenti: AmbiScape PC, oppure portable ≤ 1.6 che salvava in «data»
+        # accanto all'exe (il file resta lì come copia, nulla viene cancellato)
+        if not (p / "config.json").exists():
+            for old in (app_dir() / "data", base / "AmbiScapePC"):
+                if (old / "config.json").is_file():
+                    p.mkdir(parents=True, exist_ok=True)
+                    (p / "config.json").write_bytes((old / "config.json").read_bytes())
+                    break
     p.mkdir(parents=True, exist_ok=True)
     return p
 

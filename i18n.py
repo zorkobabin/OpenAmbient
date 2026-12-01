@@ -426,6 +426,12 @@ EN.update({
     "file non leggibile ({e})": "unreadable file ({e})",
     "questo file non è un backup di OpenAmbient": "this file is not an OpenAmbient backup",
     "backup creato da una versione più nuova: aggiorna OpenAmbient": "backup made by a newer version: update OpenAmbient",
+    "SCARICA": "DOWNLOAD", "Ignora": "Ignore",
+    "Avvisami quando c'è una nuova versione": "Tell me when a new version is available",
+    "È disponibile OpenAmbient v{new} (hai la v{cur}). Scarica lo zip, chiudi OpenAmbient e sostituisci la "
+    "cartella: le impostazioni restano.":
+        "OpenAmbient v{new} is available (you have v{cur}). Download the zip, close OpenAmbient and replace the "
+        "folder: your settings are kept.",
     "elenco luci non valido nel file": "invalid light list in the file",
     "impostazioni non valide nel file ({e})": "invalid settings in the file ({e})",
 })

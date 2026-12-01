@@ -76,7 +76,8 @@ OpenAmbient is not affiliated with or endorsed by any of them.*
 
 On macOS from source, double-click `avvia.command` instead (Python from python.org). On Intel Macs use the source version.
 
-The portable version installs nothing: settings and data stay in the `data` folder next to the exe.
+The portable version installs nothing. Settings live in `%APPDATA%\OpenAmbient` (on Mac in `~/Library/Application Support/OpenAmbient`): to update, just replace the app folder and your settings are kept. When a new version is out, OpenAmbient tells you with a link to this page (it never downloads or installs anything by itself; you can turn this off in the settings).
+Want everything on a USB stick? Create an empty `portable.txt` file next to `OpenAmbient.exe`: settings will then stay in the `data` folder next to it.
 You can check the file is the original by comparing its SHA-256 hash with the `.sha256` file in the release.
 Windows may warn about an "unknown publisher" because the exe is not code-signed: *More info → Run anyway*.
 

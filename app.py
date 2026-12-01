@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.6"
+APP_VERSION = "1.7"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
@@ -1110,6 +1110,16 @@ class App(ctk.CTk):
         self.warn_lbl.grid(row=0, column=0, sticky="ew", padx=(12, 6), pady=8)
         self.warn_btn = neon_button(self.warn, t("APRI OPENRGB"), self.open_openrgb, AMBER, 140, 30)
         self.warn_btn.grid(row=0, column=1, padx=(0, 10), pady=8)
+        # avviso: nuova versione disponibile su GitHub (solo link alla pagina ufficiale, nessun download)
+        self.upd = ctk.CTkFrame(head, fg_color=dim(CYAN, 0.12), corner_radius=8, border_width=1,
+                                border_color=dim(CYAN, 0.7))
+        self.upd.columnconfigure(0, weight=1)
+        self.upd_lbl = ctk.CTkLabel(self.upd, text="", text_color=CYAN, font=font(12), justify="left", anchor="w",
+                                    wraplength=480)
+        self.upd_lbl.grid(row=0, column=0, sticky="ew", padx=(12, 6), pady=8)
+        neon_button(self.upd, t("SCARICA"), self.open_update_page, CYAN, 110, 30).grid(row=0, column=1, pady=8)
+        ghost_button(self.upd, t("Ignora"), self.skip_update, 80, 30).grid(row=0, column=2, padx=(6, 10), pady=8)
+        self._upd_ver = None
         self._orgb_up = None          # ultimo stato noto del server OpenRGB
         self._orgb_launched = False
 
@@ -1170,6 +1180,7 @@ class App(ctk.CTk):
         self.after(300, self.poll_commands)
         threading.Thread(target=self._auto_open_openrgb, daemon=True).start()
         self.after(1500, self.check_warnings)
+        self.after(4000, self.check_update)
         # spegnimento / standby / blocco del PC → luci spente in dissolvenza
         self._ui_q = []                    # azioni da eseguire nel thread della finestra
         self._off_reasons = set()
@@ -1314,6 +1325,11 @@ class App(ctk.CTk):
             neon_switch(o3, t("Chiudendo la finestra resta attivo vicino all'orologio"), c.close_to_tray,
                         lambda v: self._gset("close_to_tray", v), CYAN).pack(side="left")
             nxt += 1
+        o4 = ctk.CTkFrame(tab, fg_color="transparent")
+        o4.grid(row=nxt, column=0, sticky="w", padx=10, pady=(10, 0))
+        neon_switch(o4, t("Avvisami quando c'è una nuova versione"), c.check_updates,
+                    lambda v: self._gset("check_updates", v), CYAN).pack(side="left")
+        nxt += 1
         hint(tab, t("Le luci si abbassano dolcemente fino a spegnersi. Dopo standby, blocco o schermo spento si "
                     "riaccendono da sole con l'ultimo profilo.") if not mac else
              t("Le luci si abbassano dolcemente fino a spegnersi."), 10).grid(row=nxt, column=0, sticky="w", padx=12)
@@ -1863,6 +1879,36 @@ class App(ctk.CTk):
     def color_test(self):
         """Colori puri a tutto schermo sul monitor catturato: per confrontare luci e schermo e regolarle."""
         ColorTest(self)
+
+    # ---------------------------------------------------------------- aggiornamenti
+    def check_update(self):
+        """Una volta all'avvio, in background: c'è una Release più nuova su GitHub? (vedi updates.py)"""
+        if not self.cfg.check_updates:
+            return
+        import updates
+
+        def work():
+            ver = updates.newer_than(APP_VERSION)
+            if ver and ver != self.cfg.skip_version:
+                self.after(0, lambda: self._show_update(ver))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_update(self, ver):
+        self._upd_ver = ver
+        self.upd_lbl.configure(text=t("È disponibile OpenAmbient v{new} (hai la v{cur}). Scarica lo zip, chiudi "
+                                      "OpenAmbient e sostituisci la cartella: le impostazioni restano.",
+                                      new=ver, cur=APP_VERSION))
+        self.upd.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+
+    def open_update_page(self):
+        import webbrowser
+        import updates
+        webbrowser.open(updates.RELEASES_URL)            # link fisso: la pagina ufficiale delle Release
+
+    def skip_update(self):
+        if self._upd_ver:
+            self._gset("skip_version", self._upd_ver)
+        self.upd.grid_remove()
 
     def set_language(self, label):
         code = label.lower()
