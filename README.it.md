@@ -76,7 +76,8 @@ OpenAmbient non è affiliato né approvato da nessuno di essi.*
 
 Su macOS dal codice usa `avvia.command` (Python da python.org). Sui Mac Intel usa la versione dal codice.
 
-La versione portable non installa nulla: impostazioni e dati restano nella cartella `data` accanto all'exe.
+La versione portable non installa nulla. Le impostazioni stanno in `%APPDATA%\OpenAmbient` (su Mac in `~/Library/Application Support/OpenAmbient`): per aggiornare basta sostituire la cartella dell'app, le impostazioni restano. Quando esce una nuova versione OpenAmbient te lo segnala con un link a questa pagina (non scarica né installa nulla da solo; si disattiva nelle impostazioni).
+Vuoi tutto su chiavetta? Crea un file vuoto `portable.txt` accanto a `OpenAmbient.exe`: le impostazioni resteranno nella cartella `data` lì accanto.
 Puoi verificare che il file sia quello originale confrontando l'impronta SHA-256 con il file `.sha256` della release.
 Windows può avvisare "editore sconosciuto" perché l'exe non è firmato: *Ulteriori informazioni → Esegui comunque*.
 

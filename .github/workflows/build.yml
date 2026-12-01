@@ -34,7 +34,6 @@ jobs:
       - name: Pacchetto portable
         shell: pwsh
         run: |
-          "portable" | Out-File dist/OpenAmbient/portable.txt
           Copy-Item LICENSE dist/OpenAmbient/LICENSE.txt
           Copy-Item README.md dist/OpenAmbient/README.md
           Copy-Item consenti_firewall_portable.bat dist/OpenAmbient/consenti_firewall.bat
