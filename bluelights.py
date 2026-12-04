@@ -1,4 +1,4 @@
-"""OpenAmbient - strisce LED Bluetooth della famiglia «Lotus Lantern» / ELK-BLEDOM.
+"""OpenAmbient - luci Bluetooth: strisce «Lotus Lantern» / ELK-BLEDOM e lampadine/strisce Govee.
 
 Sono i controller economici venduti con le app Lotus Lantern, LotusLamp X, duoCo Strip e simili
 (il nome Bluetooth inizia di solito con ELK-BLEDOM, ELK-BLE, MELK, LEDBLE…). Si comandano in Bluetooth
@@ -40,6 +40,58 @@ def cmd_color(r: int, g: int, b: int) -> bytes:
 
 def cmd_brightness(level: int) -> bytes:
     return bytes([0x7E, 0x04, 0x01, max(0, min(100, int(level))), 0x00, 0xFF, 0xFF, 0x00, 0xEF])
+
+
+# --------------------------------------------------------------------------- Govee (Bluetooth)
+# Protocollo Bluetooth Govee in chiaro (documentato dalla community: govee_btled, homebridge-govee,
+# govee-homeassistant). Pacchetti da 20 byte: 33 <comando> <dati…> 00… <XOR dei primi 19 byte>.
+#   accensione  33 01 01 / 33 01 00      luminosità 33 04 <0-255>
+#   colore      33 05 02 RR GG BB        (modelli a segmenti: 33 05 15 01 RR GG BB 00 00 00 00 00 FF 7F)
+#   «sei lì?»   AA 01                     (il dispositivo lo usa per sapere che la connessione è viva)
+# I modelli più recenti usano una versione cifrata del protocollo: OpenAmbient li riconosce e lo segnala.
+GOVEE_WRITE_UUID = "00010203-0405-0607-0809-0a0b0c0d2b11"
+GOVEE_VERSION_UUID = "00010203-0405-0607-0809-0a0b0c0d2b12"
+GOVEE_SERVICE = "00010203-0405-0607-0809-0a0b0c0d1910"
+GOVEE_NAME_PREFIXES = ("IHOMENT_", "GOVEE_", "GBK_", "MINGER_")
+GOVEE_SEGMENTED = {"H6053", "H6072", "H6102", "H6199"}   # usano il comando colore «15 01»
+GOVEE_KEEPALIVE_S = 2.0
+
+
+def govee_frame(*data: int) -> bytes:
+    body = bytes(data)[:19].ljust(19, b"\x00")
+    xor = 0
+    for byte in body:
+        xor ^= byte
+    return body + bytes([xor])
+
+
+def govee_power(on: bool) -> bytes:
+    return govee_frame(0x33, 0x01, 1 if on else 0)
+
+
+def govee_brightness(level255: int) -> bytes:
+    return govee_frame(0x33, 0x04, max(0, min(255, int(level255))))
+
+
+def govee_color(r: int, g: int, b: int, segmented: bool = False) -> bytes:
+    if segmented:
+        return govee_frame(0x33, 0x05, 0x15, 0x01, r & 255, g & 255, b & 255, 0, 0, 0, 0, 0, 0xFF, 0x7F)
+    return govee_frame(0x33, 0x05, 0x02, r & 255, g & 255, b & 255)
+
+
+GOVEE_KEEPALIVE = govee_frame(0xAA, 0x01)
+
+
+def govee_model(name: str) -> str:
+    """'ihoment_H6008_1A2B' → 'H6008' (stringa vuota se il nome non lo contiene)."""
+    import re
+    m = re.search(r"(?<![A-Z0-9])(H[0-9][0-9A-Z]{3})(?![A-Z0-9])", (name or "").upper())
+    return m.group(1) if m else ""
+
+
+def looks_like_govee(name: str, services=()) -> bool:
+    n = (name or "").upper()
+    return n.startswith(GOVEE_NAME_PREFIXES) or any(str(u).lower() == GOVEE_SERVICE for u in services or ())
 
 
 def is_strip_name(name: str) -> bool:
@@ -89,17 +141,20 @@ async def _connect_retry(dev, attempts: int = 3, timeout: float = 20.0):
     return None
 
 
-def scan(timeout: float = 6.0) -> list[dict]:
-    """Strisce Lotus Lantern / ELK-BLEDOM vicine (serve il Bluetooth del computer acceso)."""
+def scan(timeout: float = 6.0, kind: str = "lotus") -> list[dict]:
+    """Luci Bluetooth vicine: strisce Lotus Lantern / ELK-BLEDOM (kind «lotus») oppure Govee («goveeble»).
+    Serve il Bluetooth del computer acceso."""
     from bleak import BleakScanner
+    match = looks_like_govee if kind == "goveeble" else looks_like_strip
 
     async def go():
         devs = await BleakScanner.discover(timeout=timeout, return_adv=True)
         out = []
         for d, adv in devs.values():
             name = d.name or adv.local_name or ""
-            if looks_like_strip(name, adv.service_uuids):
-                out.append({"light_id": d.address, "name": f"{name or 'LED BLE'} ({d.address[-5:]})", "color": True})
+            if match(name, adv.service_uuids):
+                label = (f"Govee {govee_model(name)}".strip() if kind == "goveeble" else name) or "LED BLE"
+                out.append({"light_id": d.address, "name": f"{label} ({d.address[-5:]})", "color": True})
         return out
     return _Loop.run(go(), timeout + 10)
 
@@ -126,6 +181,34 @@ class LotusLight:
         self._wake = None
         self._task = asyncio.run_coroutine_threadsafe(self._writer(), _Loop.get())
 
+    # ---- pacchetti (le sottoclassi li ridefiniscono)
+    def _f_power(self, on):
+        return cmd_power(on)
+
+    def _f_color(self, r, g, b):
+        return cmd_color(r, g, b)
+
+    def _f_full_brightness(self):
+        return cmd_brightness(100)
+
+    _keepalive = None                 # pacchetto da ripetere quando non c'è nulla da inviare (Govee)
+    _not_found = "striscia Bluetooth non trovata: è accesa e vicina? chiudi l'app sul telefono"
+
+    def _check_found(self, ble_dev):
+        if "ELK-*" in (ble_dev.name or ""):
+            raise OSError(t("questo modello usa comandi cifrati, non ancora supportato"))
+
+    async def _pick_char(self, client):
+        for uuid in WRITE_UUIDS:
+            char = client.services.get_characteristic(uuid)
+            if char is not None:
+                return char
+        for svc in client.services:          # ripiego: la prima caratteristica scrivibile
+            for c in svc.characteristics:
+                if "write-without-response" in c.properties or "write" in c.properties:
+                    return c
+        return None
+
     # ---- collegamento
     async def _connect(self):
         from bleak import BleakClient, BleakScanner
@@ -133,34 +216,25 @@ class LotusLight:
             # una breve ricerca aggiorna anche la cache Bluetooth di Windows
             self._ble_dev = await BleakScanner.find_device_by_address(self.address, timeout=10.0)
             if self._ble_dev is None:
-                raise OSError(t("striscia Bluetooth non trovata: è accesa e vicina? chiudi l'app sul telefono"))
-            if "ELK-*" in (self._ble_dev.name or ""):
-                raise OSError(t("questo modello usa comandi cifrati, non ancora supportato"))
+                raise OSError(t(self._not_found))
+            self._check_found(self._ble_dev)
         client = await _connect_retry(self._ble_dev)
         if client is None:
             self._ble_dev = None          # al prossimo tentativo cerca di nuovo
             raise OSError(t("collegamento Bluetooth non riuscito: segnale debole? avvicina la striscia al PC"))
         await asyncio.sleep(0.5)          # come l'app: piccola pausa prima dei comandi
-        char = None
-        for uuid in WRITE_UUIDS:
-            char = client.services.get_characteristic(uuid)
-            if char is not None:
-                break
-        if char is None:           # ripiego: la prima caratteristica scrivibile
-            for svc in client.services:
-                for c in svc.characteristics:
-                    if "write-without-response" in c.properties or "write" in c.properties:
-                        char = c
-                        break
-                if char is not None:
-                    break
+        try:
+            char = await self._pick_char(client)
+        except Exception:
+            await client.disconnect()
+            raise
         if char is None:
             await client.disconnect()
             raise OSError(t("modello di striscia non supportato (nessun canale di comando)"))
         self.client, self.char = client, char
-        await self._write(cmd_power(True))
+        await self._write(self._f_power(True))
         await asyncio.sleep(0.05)
-        await self._write(cmd_brightness(100))
+        await self._write(self._f_full_brightness())
         await asyncio.sleep(0.05)
         self._ready.set()
 
@@ -181,7 +255,7 @@ class LotusLight:
                     sent = None
                     self.error = None
                 if self._power is not None:
-                    await self._write(cmd_power(self._power))
+                    await self._write(self._f_power(self._power))
                     self._power = None
                 want = self._want
                 if want is not None and want != sent:
@@ -193,7 +267,8 @@ class LotusLight:
                 try:
                     await asyncio.wait_for(self._wake.wait(), 1.0)
                 except asyncio.TimeoutError:
-                    pass
+                    if self._keepalive is not None:      # Govee: la connessione resta viva
+                        await self._write(self._keepalive)
             except Exception as e:  # noqa: BLE001  (scollegata/spenta: riprova tra poco)
                 self.error = str(e) or type(e).__name__
                 try:
@@ -225,7 +300,7 @@ class LotusLight:
     def set_color(self, rgb, brightness, extra=None):
         k = max(0.0, min(1.0, brightness / 100.0))
         r, g, b = (int(max(0, min(255, c * k))) for c in rgb)
-        self._want = cmd_color(r, g, b)
+        self._want = self._f_color(r, g, b)
         self._kick()
 
     def set_white(self, kelvin, brightness):
@@ -259,6 +334,45 @@ class LotusLight:
         end = time.monotonic() + 2.0
         while not self._task.done() and time.monotonic() < end:
             time.sleep(0.05)
+
+
+class GoveeBleLight(LotusLight):
+    """Lampadine e strisce Govee via Bluetooth: per i modelli senza «LAN Control» nell'app Govee Home.
+    Il keep-alive ogni ~1 s (quando non cambiano colore) evita che la luce chiuda la connessione."""
+    _keepalive = GOVEE_KEEPALIVE
+    _not_found = "luce Govee non trovata via Bluetooth: è accesa e vicina al PC? chiudi l'app Govee sul telefono"
+
+    def __init__(self, cfg):
+        self.segmented = govee_model(cfg.name or "") in GOVEE_SEGMENTED
+        super().__init__(cfg)
+
+    def _f_power(self, on):
+        return govee_power(on)
+
+    def _f_color(self, r, g, b):
+        return govee_color(r, g, b, self.segmented)
+
+    def _f_full_brightness(self):
+        return govee_brightness(255)            # intensità applicata scalando i colori, come per le altre luci
+
+    def _check_found(self, ble_dev):
+        model = govee_model(ble_dev.name or "")
+        if model:
+            self.segmented = model in GOVEE_SEGMENTED
+
+    async def _pick_char(self, client):
+        char = client.services.get_characteristic(GOVEE_WRITE_UUID)
+        if char is None:
+            raise OSError(t("questo dispositivo Govee non espone il canale di comando Bluetooth"))
+        ver = client.services.get_characteristic(GOVEE_VERSION_UUID)
+        if ver is not None and "read" in ver.properties:
+            try:
+                data = await client.read_gatt_char(ver)
+            except Exception:  # noqa: BLE001  (lettura facoltativa)
+                data = b""
+            if len(data) > 1 and data[1] >= 2:
+                raise OSError(t("questo modello Govee usa il Bluetooth cifrato, non ancora supportato da OpenAmbient"))
+        return char
 
 
 # --------------------------------------------------------------------------- diagnostica
@@ -343,6 +457,70 @@ def diagnose(addresses: list[str]) -> str:
                     pass
     try:
         _Loop.run(go(), 150)
+    except Exception as e:  # noqa: BLE001
+        out.append(f"  errore: {e!r}")
+    return "\n".join(out)
+
+
+def diagnose_govee(addresses: list[str]) -> str:
+    """Luci Govee Bluetooth: si vedono? espongono il canale Govee? protocollo in chiaro o cifrato?
+    Durante la prova la luce lampeggia rosso → verde → blu."""
+    try:
+        from bleak import BleakScanner
+    except ImportError as e:
+        return f"  bleak: MANCA ({e})"
+    out = []
+
+    async def go():
+        try:
+            devs = await BleakScanner.discover(timeout=8.0, return_adv=True)
+        except Exception as e:  # noqa: BLE001
+            out.append(f"  ricerca Bluetooth fallita: {e!r} (Bluetooth del PC acceso?)")
+            return
+        gov = [(d, a) for d, a in devs.values() if looks_like_govee(d.name or a.local_name or "", a.service_uuids)]
+        out.append(f"  dispositivi Govee visti: {len(gov)}")
+        for d, a in gov:
+            out.append(f"   {d.name or a.local_name or '(senza nome)'} · {d.address} · {a.rssi} dBm")
+        for addr in addresses:
+            out.append(f"\n  Prova su {addr}:")
+            hit = next(((d, a) for d, a in devs.values() if d.address.upper() == addr.upper()), None)
+            if hit is None:
+                out.append("   non trovata (spenta, lontana, o collegata all'app Govee sul telefono)")
+                continue
+            dev, adv = hit
+            if adv.rssi is not None and adv.rssi < -85:
+                out.append(f"   ATTENZIONE: segnale molto debole ({adv.rssi} dBm): avvicina la luce al PC")
+            client = await _connect_retry(dev)
+            try:
+                if client is None:
+                    raise TimeoutError("3 tentativi falliti")
+                out.append(f"   collegata · modello {govee_model(dev.name or adv.local_name or '') or '?'}")
+                char = client.services.get_characteristic(GOVEE_WRITE_UUID)
+                if char is None:
+                    out.append("   canale Govee 2b11 ASSENTE: dispositivo non compatibile")
+                    continue
+                ver = client.services.get_characteristic(GOVEE_VERSION_UUID)
+                if ver is not None and "read" in ver.properties:
+                    data = await client.read_gatt_char(ver)
+                    out.append(f"   versione protocollo: {data.hex() or '?'}"
+                               + (" → CIFRATO, non supportato" if len(data) > 1 and data[1] >= 2 else " → in chiaro"))
+                resp = "write" in char.properties
+                seg = govee_model(dev.name or "") in GOVEE_SEGMENTED
+                for frame in (govee_power(True), govee_brightness(255), govee_color(255, 0, 0, seg),
+                              govee_color(0, 255, 0, seg), govee_color(0, 0, 255, seg)):
+                    await client.write_gatt_char(char, frame, response=resp)
+                    await asyncio.sleep(0.7)
+                out.append("   comandi inviati: ROSSO → VERDE → BLU (la luce ha cambiato colore?)")
+            except Exception as e:  # noqa: BLE001
+                out.append(f"   prova fallita: {e!r}")
+            finally:
+                try:
+                    if client is not None:
+                        await client.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+    try:
+        _Loop.run(go(), 120)
     except Exception as e:  # noqa: BLE001
         out.append(f"  errore: {e!r}")
     return "\n".join(out)

@@ -864,7 +864,7 @@ def default_icon(d: "DeviceConfig") -> str:
         if key in name:
             return icon
     return {"govee": "bar", "wled": "strisce", "openrgb": "strisce", "asus": "cpu", "razer": "mouse",
-            "logitech": "tastiera", "corsair": "ram", "nanoleaf": "strisce", "lotus": "strisce"}.get(d.kind, "lampadina")
+            "logitech": "tastiera", "corsair": "ram", "nanoleaf": "strisce", "lotus": "strisce", "goveeble": "lampadina"}.get(d.kind, "lampadina")
 
 
 # combinazioni di colori del profilo Musica (None = arcobaleno continuo)
@@ -1448,7 +1448,7 @@ def static_light(cfg: AppConfig, kelvin: int | None = None, bri: int | None = No
     kelvin = kelvin or cfg.static_temp
     bri = bri or cfg.static_bri
     # le strisce Bluetooth per ultime: il collegamento richiede qualche secondo
-    for d in sorted(only or cfg.devices, key=lambda x: x.kind == "lotus"):
+    for d in sorted(only or cfg.devices, key=lambda x: x.kind in ("lotus", "goveeble")):
         if not d.enabled:
             continue
         dev = make_device(d)
@@ -1587,8 +1587,8 @@ def apply_profile(cfg: AppConfig, name: str) -> None:
 # limiti di velocità per tipo (hub Zigbee e Home Assistant sono lenti, LED diretti veloci)
 MAX_RATE = {"wiz": 15, "govee": 30, "wled": 40, "lifx": 20, "yeelight": 15,
             "hue": 5, "nanoleaf": 5, "ha": 4, "dirigera": 3, "openrgb": 30,
-            "asus": 30, "razer": 20, "logitech": 30, "corsair": 30, "lotus": 15}
-FAST_KINDS = {"govee", "wled", "lifx", "openrgb", "asus", "razer", "logitech", "corsair", "lotus"}
+            "asus": 30, "razer": 20, "logitech": 30, "corsair": 30, "lotus": 15, "goveeble": 15}
+FAST_KINDS = {"govee", "wled", "lifx", "openrgb", "asus", "razer", "logitech", "corsair", "lotus", "goveeble"}
 
 
 def kind_settings(profile: str, kind: str) -> dict:

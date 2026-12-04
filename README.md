@@ -57,7 +57,7 @@ When the image is still (desktop, paused game) the app slows down by itself to s
   for the snappiest effect use "fast" lights (Govee, WLED, LIFX, PC RGB).
 
 ## Supported lights
-**Bluetooth:** Lotus Lantern / ELK-BLEDOM LED strips (apps Lotus Lantern, LotusLamp X, duoCo Strip).
+**Bluetooth:** Lotus Lantern / ELK-BLEDOM LED strips (apps Lotus Lantern, LotusLamp X, duoCo Strip) and Govee lights without *LAN Control* («Govee (Bluetooth)» entry; the newest Govee models with encrypted Bluetooth are not supported yet).
 **Network:** WiZ · Govee (LAN) · Philips Hue (Bridge) · IKEA DIRIGERA · Nanoleaf · WLED · LIFX · Yeelight ·
 Home Assistant (for Tapo, Matter, Shelly, Zigbee…).
 **PC devices:** Razer Chroma (Synapse) · Logitech G (G HUB) · Corsair iCUE (RAM, fans…) · ASUS Aura

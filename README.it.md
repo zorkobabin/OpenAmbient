@@ -57,7 +57,7 @@ Quando l'immagine è ferma (desktop, pausa) l'app rallenta da sola per risparmia
   per l'effetto più reattivo usa luci "veloci" (Govee, WLED, LIFX, RGB del PC).
 
 ## Luci compatibili
-**Bluetooth:** strisce LED Lotus Lantern / ELK-BLEDOM (app Lotus Lantern, LotusLamp X, duoCo Strip).
+**Bluetooth:** strisce LED Lotus Lantern / ELK-BLEDOM (app Lotus Lantern, LotusLamp X, duoCo Strip) e luci Govee senza *LAN Control* (voce «Govee (Bluetooth)»; i modelli Govee più recenti con Bluetooth cifrato non sono ancora supportati).
 **In rete:** WiZ · Govee (LAN) · Philips Hue (Bridge) · IKEA DIRIGERA · Nanoleaf · WLED · LIFX · Yeelight ·
 Home Assistant (per Tapo, Matter, Shelly, Zigbee…).
 **Periferiche PC:** Razer Chroma (Synapse) · Logitech G (G HUB) · Corsair iCUE (RAM, ventole…) · ASUS Aura
