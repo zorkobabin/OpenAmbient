@@ -48,6 +48,7 @@ class DeviceConfig:
     smoothing: float = 0.6         # 0 = istantaneo, 0.95 = molto morbido
     max_rate: float = 10.0         # aggiornamenti al secondo massimi
     segment_mode: bool = False     # solo Govee: colori diversi per segmento
+    ble_color: str = ""            # solo Govee Bluetooth: variante del comando colore ("" auto, "02", "0d", "1501")
     segments: int = 10
     segment_layout: str = "verticale"
     reverse: bool = False

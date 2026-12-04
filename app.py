@@ -364,6 +364,24 @@ class DeviceCard(ctk.CTkFrame):
             add(neon_switch(a, t("Bianco per colori chiari (colori più tenui)"), dev.pastel_white,
                             lambda v: self._set("pastel_white", v), YELLOW))
 
+        if dev.kind == "goveeble":
+            gb = ctk.CTkFrame(a, fg_color="transparent")
+            ctk.CTkLabel(gb, text=t("Comando colore"), width=160, anchor="w", text_color=TEXT,
+                         font=font(12)).pack(side="left")
+            opts = {t("Automatico"): "", "A": "02", "B": "0d", "C": "1501"}
+            sel = ctk.CTkSegmentedButton(gb, values=list(opts),
+                                         command=lambda v: self._set("ble_color", opts[v], restart=True),
+                                         selected_color=dim(CYAN, 0.45), selected_hover_color=dim(CYAN, 0.6),
+                                         unselected_color=PANEL, unselected_hover_color=CARD_HI, fg_color=PANEL,
+                                         text_color=TEXT, font=font(12))
+            sel.set(next((k for k, v in opts.items() if v == (dev.ble_color or "")), t("Automatico")))
+            sel.pack(side="left", padx=8)
+            ghost_button(gb, t("Prova"), self._test, 70, 28, CYAN).pack(side="left")
+            add(gb, (6, 2))
+            add(hint(a, t("Ogni famiglia di luci Govee capisce un comando colore diverso. Se la luce si accende ma "
+                          "non cambia colore, prova A, B e C premendo «Prova» ogni volta: tieni quello con cui "
+                          "lampeggia rosso → verde → blu."), wrap=520))
+
         if dev.kind in SEGMENT_KINDS:
             add(neon_switch(a, t("Colori diversi lungo la luce"), dev.segment_mode,
                             lambda v: self._set("segment_mode", v, restart=True), MAGENTA), (6, 2))

@@ -73,10 +73,18 @@ def govee_brightness(level255: int) -> bytes:
     return govee_frame(0x33, 0x04, max(0, min(255, int(level255))))
 
 
-def govee_color(r: int, g: int, b: int, segmented: bool = False) -> bytes:
-    if segmented:
-        return govee_frame(0x33, 0x05, 0x15, 0x01, r & 255, g & 255, b & 255, 0, 0, 0, 0, 0, 0xFF, 0x7F)
-    return govee_frame(0x33, 0x05, 0x02, r & 255, g & 255, b & 255)
+# varianti del comando colore: ogni famiglia di modelli Govee ne capisce una
+GOVEE_COLOR_VARIANTS = {"02": "A", "0d": "B", "1501": "C"}
+
+
+def govee_color(r: int, g: int, b: int, segmented: bool = False, variant: str = "") -> bytes:
+    r, g, b = r & 255, g & 255, b & 255
+    variant = variant or ("1501" if segmented else "02")
+    if variant == "1501":
+        return govee_frame(0x33, 0x05, 0x15, 0x01, r, g, b, 0, 0, 0, 0, 0, 0xFF, 0x7F)
+    if variant == "0d":
+        return govee_frame(0x33, 0x05, 0x0D, r, g, b)
+    return govee_frame(0x33, 0x05, 0x02, r, g, b)
 
 
 GOVEE_KEEPALIVE = govee_frame(0xAA, 0x01)
@@ -161,6 +169,8 @@ def scan(timeout: float = 6.0, kind: str = "lotus") -> list[dict]:
 
 # --------------------------------------------------------------------------- la luce
 
+_FOUND: dict[str, object] = {}      # indirizzo → dispositivo Bluetooth già trovato (salta la ricerca di ~10 s)
+
 class LotusLight:
     linear_output = True          # LED "grezzi": l'app applica la correzione colore
     supports_segments = False
@@ -213,14 +223,18 @@ class LotusLight:
     async def _connect(self):
         from bleak import BleakClient, BleakScanner
         if self._ble_dev is None:
+            self._ble_dev = _FOUND.get(self.address.upper())
+        if self._ble_dev is None:
             # una breve ricerca aggiorna anche la cache Bluetooth di Windows
             self._ble_dev = await BleakScanner.find_device_by_address(self.address, timeout=10.0)
             if self._ble_dev is None:
                 raise OSError(t(self._not_found))
             self._check_found(self._ble_dev)
+            _FOUND[self.address.upper()] = self._ble_dev
         client = await _connect_retry(self._ble_dev)
         if client is None:
             self._ble_dev = None          # al prossimo tentativo cerca di nuovo
+            _FOUND.pop(self.address.upper(), None)
             raise OSError(t("collegamento Bluetooth non riuscito: segnale debole? avvicina la striscia al PC"))
         await asyncio.sleep(0.5)          # come l'app: piccola pausa prima dei comandi
         try:
@@ -344,13 +358,14 @@ class GoveeBleLight(LotusLight):
 
     def __init__(self, cfg):
         self.segmented = govee_model(cfg.name or "") in GOVEE_SEGMENTED
+        self.variant = getattr(cfg, "ble_color", "") or ""      # "" = automatico dal modello
         super().__init__(cfg)
 
     def _f_power(self, on):
         return govee_power(on)
 
     def _f_color(self, r, g, b):
-        return govee_color(r, g, b, self.segmented)
+        return govee_color(r, g, b, self.segmented, self.variant)
 
     def _f_full_brightness(self):
         return govee_brightness(255)            # intensità applicata scalando i colori, come per le altre luci
@@ -505,12 +520,17 @@ def diagnose_govee(addresses: list[str]) -> str:
                     out.append(f"   versione protocollo: {data.hex() or '?'}"
                                + (" → CIFRATO, non supportato" if len(data) > 1 and data[1] >= 2 else " → in chiaro"))
                 resp = "write" in char.properties
-                seg = govee_model(dev.name or "") in GOVEE_SEGMENTED
-                for frame in (govee_power(True), govee_brightness(255), govee_color(255, 0, 0, seg),
-                              govee_color(0, 255, 0, seg), govee_color(0, 0, 255, seg)):
+                for frame in (govee_power(True), govee_brightness(255)):
                     await client.write_gatt_char(char, frame, response=resp)
-                    await asyncio.sleep(0.7)
-                out.append("   comandi inviati: ROSSO → VERDE → BLU (la luce ha cambiato colore?)")
+                    await asyncio.sleep(0.4)
+                # ogni variante del comando colore manda un colore diverso: quello che vedi indica la variante
+                for variant, rgb, name in (("02", (255, 0, 0), "ROSSO"), ("0d", (0, 255, 0), "VERDE"),
+                                           ("1501", (0, 0, 255), "BLU")):
+                    await client.write_gatt_char(char, govee_color(*rgb, variant=variant), response=resp)
+                    out.append(f"   variante {GOVEE_COLOR_VARIANTS[variant]} → {name}")
+                    await asyncio.sleep(2.5)
+                out.append("   Il colore rimasto sulla luce indica la variante giusta (ROSSO = A, VERDE = B, BLU = C): "
+                           "sceglila nelle impostazioni avanzate della luce, «Comando colore».")
             except Exception as e:  # noqa: BLE001
                 out.append(f"   prova fallita: {e!r}")
             finally:

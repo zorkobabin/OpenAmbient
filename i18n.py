@@ -369,6 +369,12 @@ EN.update({
 })
 EN.update({
     "Govee (Bluetooth)": "Govee (Bluetooth)",
+    "Comando colore": "Colour command", "Automatico": "Automatic",
+    "Ogni famiglia di luci Govee capisce un comando colore diverso. Se la luce si accende ma "
+    "non cambia colore, prova A, B e C premendo «Prova» ogni volta: tieni quello con cui "
+    "lampeggia rosso → verde → blu.":
+        "Each family of Govee lights understands a different colour command. If the light turns on but doesn't "
+        "change colour, try A, B and C, pressing «Try» each time: keep the one that flashes red → green → blue.",
     "Cerco luci Govee Bluetooth vicine (circa 6 secondi)…": "Looking for nearby Govee Bluetooth lights (about 6 seconds)…",
     "Lampadine e strisce Govee via Bluetooth: per i modelli che nell'app Govee Home non hanno "
     "«LAN Control». Serve il Bluetooth del computer acceso e la luce entro pochi metri. Prima di premere "
