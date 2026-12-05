@@ -429,6 +429,53 @@ CORSAIR_TYPES = {0x80: "RAM", 0x01: "Tastiera", 0x02: "Mouse", 0x04: "Tappetino"
                  0x400: "Scheda video"}
 
 
+class _CueSession:
+    """UNA sola sessione iCUE per tutto il programma. La libreria di Corsair si ricollega da sola quando
+    iCUE si apre (anche dopo OpenAmbient, all'accensione del PC) o si riavvia: crearne una nuova a ogni
+    tentativo la bloccava e la RAM restava «iCUE non risponde» finché non si riavviava OpenAmbient."""
+    _inst = None
+    _lock = threading.Lock()
+    DEAD = {1, 3, 4}            # Closed, Timeout, ConnectionRefused: la libreria ha smesso di riprovare
+
+    @classmethod
+    def get(cls):
+        with cls._lock:
+            if cls._inst is None:
+                cls._inst = _CueSession()
+            return cls._inst
+
+    def __init__(self):
+        from cuesdk import CueSdk
+        self.sdk = CueSdk()
+        self.connected = threading.Event()
+        self.state = 0
+        self.epoch = 0                     # cresce a ogni nuova connessione riuscita
+        self._started = False
+
+    def _on_state(self, evt):
+        st = int(evt.state.value if hasattr(evt.state, "value") else evt.state)
+        self.state = st
+        if st == 6:                        # CSS_Connected
+            self.epoch += 1
+            self.connected.set()
+        else:
+            self.connected.clear()
+
+    def ensure_connected(self, timeout: float) -> bool:
+        if self.connected.is_set():
+            return True
+        if not self._started or self.state in self.DEAD:
+            if self._started:
+                try:
+                    self.sdk.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._cb = self._on_state      # riferimento tenuto vivo: la libreria lo chiama da un suo thread
+            self.sdk.connect(self._cb)
+            self._started = True
+        return self.connected.wait(timeout)
+
+
 class CorsairBackend:
     _inst = None
 
@@ -450,14 +497,12 @@ class CorsairBackend:
             raise OSError(t("Corsair non disponibile ({e})", e=self.w.error))
 
     def _init(self):
-        from cuesdk import CorsairDeviceFilter, CorsairDeviceType, CueSdk
-        self.sdk = CueSdk()
-        connected = threading.Event()
-        self._cb = lambda evt: connected.set() if int(evt.state.value if hasattr(evt.state, "value")
-                                                       else evt.state) == 6 else None   # 6 = CSS_Connected
-        self.sdk.connect(self._cb)
-        if not connected.wait(8):
+        from cuesdk import CorsairDeviceFilter, CorsairDeviceType
+        sess = _CueSession.get()
+        if not sess.ensure_connected(8):
             raise OSError(t("iCUE non risponde: deve essere aperto, con Impostazioni → «Abilita SDK» attivo"))
+        self.sdk = sess.sdk
+        self._epoch = sess.epoch
         devs, err = self.sdk.get_devices(CorsairDeviceFilter(device_type_mask=CorsairDeviceType.CDT_All))
         for d in devs or []:
             self.devs[d.device_id] = d
@@ -477,6 +522,12 @@ class CorsairBackend:
     def set_colors(self, did, colors):
         def job():
             from cuesdk import CorsairLedColor
+            sess = _CueSession.get()
+            if not sess.connected.is_set():
+                return                                # iCUE chiuso/riavviato: si ricollega da solo
+            if sess.epoch != self._epoch:             # iCUE è ripartito: va richiesto di nuovo il controllo
+                self.controlled.clear()
+                self._epoch = sess.epoch
             if did not in self.controlled:
                 self.sdk.request_control(did, 1)          # 1 = CAL_ExclusiveLightingControl
                 self.controlled.add(did)
