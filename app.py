@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.8"
+APP_VERSION = "1.8.1"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 

@@ -252,9 +252,14 @@ class LotusLight:
         await asyncio.sleep(0.05)
         self._ready.set()
 
-    async def _write(self, data: bytes):
-        # come l'app ufficiale: scrittura con conferma se il canale la supporta (più affidabile)
-        resp = "write" in self.char.properties
+    fast_colors = False              # True: i colori partono senza attendere la conferma (più reattivo)
+
+    async def _write(self, data: bytes, fast: bool = False):
+        # come l'app ufficiale: scrittura con conferma se il canale la supporta (più affidabile).
+        # I colori, che cambiano di continuo, possono partire senza conferma: si risparmia un viaggio
+        # di andata e ritorno per ogni colore e, se uno va perso, il successivo arriva comunque.
+        props = self.char.properties
+        resp = "write" in props and not (fast and "write-without-response" in props)
         await self.client.write_gatt_char(self.char, data, response=resp)
 
     async def _writer(self):
@@ -273,7 +278,7 @@ class LotusLight:
                     self._power = None
                 want = self._want
                 if want is not None and want != sent:
-                    await self._write(want)
+                    await self._write(want, fast=self.fast_colors)
                     sent = self._sent = want
                     await asyncio.sleep(MIN_INTERVAL)
                     continue
@@ -282,7 +287,10 @@ class LotusLight:
                     await asyncio.wait_for(self._wake.wait(), 1.0)
                 except asyncio.TimeoutError:
                     if self._keepalive is not None:      # Govee: la connessione resta viva
-                        await self._write(self._keepalive)
+                        await self._write(self._keepalive, fast=self.fast_colors)
+                    if self.fast_colors and want is not None:
+                        await self._write(want)          # ogni tanto il colore attuale con conferma
+                        sent = self._sent = want
             except Exception as e:  # noqa: BLE001  (scollegata/spenta: riprova tra poco)
                 self.error = str(e) or type(e).__name__
                 try:
@@ -354,6 +362,7 @@ class GoveeBleLight(LotusLight):
     """Lampadine e strisce Govee via Bluetooth: per i modelli senza «LAN Control» nell'app Govee Home.
     Il keep-alive ogni ~1 s (quando non cambiano colore) evita che la luce chiuda la connessione."""
     _keepalive = GOVEE_KEEPALIVE
+    fast_colors = True
     _not_found = "luce Govee non trovata via Bluetooth: è accesa e vicina al PC? chiudi l'app Govee sul telefono"
 
     def __init__(self, cfg):
