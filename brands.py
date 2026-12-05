@@ -36,12 +36,13 @@ KIND_LABELS = {
     "openrgb": "PC · OpenRGB (tutte le periferiche)",
     "bequiet": "PC · be quiet! (cooler e ventole ARGB)",
     "lotus": "Lotus Lantern / ELK-BLEDOM (Bluetooth)",
+    "goveeble": "Govee (Bluetooth)",
 }
 # voci del menu che usano un altro sistema: be quiet! non ha un suo programma, i suoi LED ARGB
 # sono collegati alla scheda madre (o a un hub ARGB) e si comandano tramite OpenRGB
 KIND_ALIASES = {"bequiet": "openrgb"}
 PC_KINDS = {"asus", "razer", "logitech", "corsair"}
-BLE_KINDS = {"lotus"}                                # strisce Bluetooth: si cercano, niente IP
+BLE_KINDS = {"lotus", "goveeble"}                              # strisce Bluetooth: si cercano, niente IP
 HUB_KINDS = {"hue", "dirigera", "nanoleaf", "ha", "openrgb", "bequiet"} | PC_KINDS | BLE_KINDS      # richiedono collegamento
 WINDOWS_ONLY = {"asus", "razer", "logitech"}        # kit dei produttori disponibili solo su Windows
 
@@ -897,6 +898,9 @@ def make(cfg):
     if cfg.kind == "lotus":
         import bluelights
         return bluelights.LotusLight(cfg)
+    if cfg.kind == "goveeble":
+        import bluelights
+        return bluelights.GoveeBleLight(cfg)
     return {"hue": HueLight, "dirigera": DirigeraLight, "nanoleaf": NanoleafLight, "ha": HALight,
             "wled": WLEDLight, "lifx": LIFXLight, "yeelight": YeelightLight,
             "openrgb": OpenRGBLight}[cfg.kind](cfg)
@@ -916,9 +920,9 @@ def list_hub_lights(kind, ip, token, url=""):
     if kind in PC_KINDS:
         import pcsdk
         return pcsdk.list_devices(kind)
-    if kind == "lotus":
+    if kind in BLE_KINDS:
         import bluelights
-        return bluelights.scan()
+        return bluelights.scan(kind=kind)
     return []
 
 

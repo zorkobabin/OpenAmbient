@@ -368,6 +368,28 @@ EN.update({
     "Annulla": "Cancel",
 })
 EN.update({
+    "Govee (Bluetooth)": "Govee (Bluetooth)",
+    "Comando colore": "Colour command", "Automatico": "Automatic",
+    "Ogni famiglia di luci Govee capisce un comando colore diverso. Se la luce si accende ma "
+    "non cambia colore, prova A, B e C premendo «Prova» ogni volta: tieni quello con cui "
+    "lampeggia rosso → verde → blu.":
+        "Each family of Govee lights understands a different colour command. If the light turns on but doesn't "
+        "change colour, try A, B and C, pressing «Try» each time: keep the one that flashes red → green → blue.",
+    "Cerco luci Govee Bluetooth vicine (circa 6 secondi)…": "Looking for nearby Govee Bluetooth lights (about 6 seconds)…",
+    "Lampadine e strisce Govee via Bluetooth: per i modelli che nell'app Govee Home non hanno "
+    "«LAN Control». Serve il Bluetooth del computer acceso e la luce entro pochi metri. Prima di premere "
+    "«Collega» chiudi l'app Govee sul telefono: la luce accetta una sola connessione Bluetooth alla volta "
+    "(dal telefono resta comandabile via Wi-Fi). Se hai «LAN Control», usa invece «Govee»: è più veloce.":
+        "Govee bulbs and strips over Bluetooth: for models without «LAN Control» in the Govee Home app. The "
+        "computer's Bluetooth must be on and the light within a few metres. Before pressing «Connect», close the "
+        "Govee app on your phone: the light accepts only one Bluetooth connection at a time (your phone can still "
+        "control it over Wi-Fi). If you have «LAN Control», use «Govee» instead: it's faster.",
+    "luce Govee non trovata via Bluetooth: è accesa e vicina al PC? chiudi l'app Govee sul telefono":
+        "Govee light not found over Bluetooth: is it on and near the PC? close the Govee app on your phone",
+    "questo dispositivo Govee non espone il canale di comando Bluetooth":
+        "this Govee device doesn't expose the Bluetooth command channel",
+    "questo modello Govee usa il Bluetooth cifrato, non ancora supportato da OpenAmbient":
+        "this Govee model uses encrypted Bluetooth, not yet supported by OpenAmbient",
     "Lotus Lantern / ELK-BLEDOM (Bluetooth)": "Lotus Lantern / ELK-BLEDOM (Bluetooth)",
     "Cerco strisce Bluetooth vicine (circa 6 secondi)…": "Looking for nearby Bluetooth strips (about 6 seconds)…",
     "Strisce LED Bluetooth comandate dalle app Lotus Lantern, LotusLamp X o duoCo Strip (nome Bluetooth "

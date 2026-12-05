@@ -639,6 +639,11 @@ def diagnostics() -> str:
     return "\n".join(out)
 
 
-def diagnostics_ble(addresses) -> str:
+def diagnostics_ble(addresses, govee=()) -> str:
     import bluelights
-    return "\n— Bluetooth (Lotus Lantern / ELK-BLEDOM)\n" + bluelights.diagnose(list(addresses))
+    out = ""
+    if addresses:
+        out += "\n— Bluetooth (Lotus Lantern / ELK-BLEDOM)\n" + bluelights.diagnose(list(addresses))
+    if govee:
+        out += "\n— Govee (Bluetooth)\n" + bluelights.diagnose_govee(list(govee))
+    return out

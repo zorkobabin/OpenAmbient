@@ -364,6 +364,24 @@ class DeviceCard(ctk.CTkFrame):
             add(neon_switch(a, t("Bianco per colori chiari (colori più tenui)"), dev.pastel_white,
                             lambda v: self._set("pastel_white", v), YELLOW))
 
+        if dev.kind == "goveeble":
+            gb = ctk.CTkFrame(a, fg_color="transparent")
+            ctk.CTkLabel(gb, text=t("Comando colore"), width=160, anchor="w", text_color=TEXT,
+                         font=font(12)).pack(side="left")
+            opts = {t("Automatico"): "", "A": "02", "B": "0d", "C": "1501"}
+            sel = ctk.CTkSegmentedButton(gb, values=list(opts),
+                                         command=lambda v: self._set("ble_color", opts[v], restart=True),
+                                         selected_color=dim(CYAN, 0.45), selected_hover_color=dim(CYAN, 0.6),
+                                         unselected_color=PANEL, unselected_hover_color=CARD_HI, fg_color=PANEL,
+                                         text_color=TEXT, font=font(12))
+            sel.set(next((k for k, v in opts.items() if v == (dev.ble_color or "")), t("Automatico")))
+            sel.pack(side="left", padx=8)
+            ghost_button(gb, t("Prova"), self._test, 70, 28, CYAN).pack(side="left")
+            add(gb, (6, 2))
+            add(hint(a, t("Ogni famiglia di luci Govee capisce un comando colore diverso. Se la luce si accende ma "
+                          "non cambia colore, prova A, B e C premendo «Prova» ogni volta: tieni quello con cui "
+                          "lampeggia rosso → verde → blu."), wrap=520))
+
         if dev.kind in SEGMENT_KINDS:
             add(neon_switch(a, t("Colori diversi lungo la luce"), dev.segment_mode,
                             lambda v: self._set("segment_mode", v, restart=True), MAGENTA), (6, 2))
@@ -770,6 +788,10 @@ PAIR_HELP = {
              "ELK-BLEDOM, MELK, LEDBLE…). Serve il Bluetooth del computer acceso e la striscia vicina. Prima di "
              "premere «Collega» chiudi del tutto l'app sul telefono: la striscia accetta una sola connessione alla "
              "volta.",
+    "goveeble": "Lampadine e strisce Govee via Bluetooth: per i modelli che nell'app Govee Home non hanno "
+                "«LAN Control». Serve il Bluetooth del computer acceso e la luce entro pochi metri. Prima di premere "
+                "«Collega» chiudi l'app Govee sul telefono: la luce accetta una sola connessione Bluetooth alla volta "
+                "(dal telefono resta comandabile via Wi-Fi). Se hai «LAN Control», usa invece «Govee»: è più veloce.",
     "bequiet": "be quiet! non ha un suo programma per le luci: cooler (Dark Rock, Pure Loop, Silent Loop…) e "
                "ventole Light Wings si collegano a una presa ARGB a 3 pin della scheda madre o a un hub ARGB, e si "
                "comandano tramite OpenRGB. Apri OpenRGB con il server SDK avviato, premi «Collega» e scegli la "
@@ -858,8 +880,9 @@ class PairDialog(Dialog):
                 code, ver = brands.dirigera_start_pair(addr)
                 token = self._wait(lambda: brands.dirigera_finish_pair(addr, code, ver), 60,
                                    t("Premi ora il pulsante d'azione sotto l'hub DIRIGERA…"))
-            if k == "lotus":
-                self.say(t("Cerco strisce Bluetooth vicine (circa 6 secondi)…"))
+            if k in brands.BLE_KINDS:
+                self.say(t("Cerco strisce Bluetooth vicine (circa 6 secondi)…") if k == "lotus" else
+                         t("Cerco luci Govee Bluetooth vicine (circa 6 secondi)…"))
             if k != "openrgb" and k not in brands.PC_KINDS and k not in brands.BLE_KINDS and not token:
                 raise ValueError(t("abbinamento non riuscito (pulsante non premuto in tempo?)"))
             self.token = token or ""
@@ -978,7 +1001,8 @@ class DiagDialog(Dialog):
         neon_button(self, t("COPIA TESTO"), copy, CYAN, 140, 32).pack(pady=(0, 14))
 
         ble = [d.light_id or d.ip for d in app.cfg.devices if d.kind == "lotus"]
-        if ble and app.engine.running:
+        gble = [d.light_id or d.ip for d in app.cfg.devices if d.kind == "goveeble"]
+        if (ble or gble) and app.engine.running:
             app.stop_engine()          # il Bluetooth accetta una sola connessione: la prova ha bisogno della striscia
 
         def run():
@@ -987,10 +1011,10 @@ class DiagDialog(Dialog):
                 txt = pcsdk.diagnostics()
             except Exception as e:  # noqa: BLE001
                 txt = t("Errore diagnostica: {e}", e=e)
-            show(txt + ("\n\n" + t("> prova Bluetooth in corso (circa 30 secondi)…") if ble else ""))
-            if ble:
+            show(txt + ("\n\n" + t("> prova Bluetooth in corso (circa 30 secondi)…") if ble or gble else ""))
+            if ble or gble:
                 try:
-                    txt += "\n" + pcsdk.diagnostics_ble(ble)
+                    txt += "\n" + pcsdk.diagnostics_ble(ble, gble)
                 except Exception as e:  # noqa: BLE001
                     txt += "\n" + t("Errore diagnostica: {e}", e=e)
                 show(txt)
