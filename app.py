@@ -204,18 +204,29 @@ def hint(master, text, size=11, wrap=700):
 
 
 class CircleButton(ctk.CTkFrame):
-    """Pulsante perfettamente rotondo, senza bordo (icona al centro)."""
+    """Pulsante perfettamente rotondo (icona al centro). Quando è attivo ha un anello luminoso
+    che «respira» piano, così il profilo selezionato si vede a colpo d'occhio."""
 
-    def __init__(self, master, text, command, color=CYAN, size=58, icon_size=22):
-        super().__init__(master, width=size, height=size, corner_radius=size // 2, fg_color=dim(color, 0.22),
-                         border_width=0)
+    RING = 8                 # spazio tra il cerchio e l'anello
+    PULSE_MS = 60
+
+    def __init__(self, master, text, command, color=CYAN, size=58, icon_size=22, ring=True):
+        self.ring = ring                    # False: semplice pulsante tondo (es. 🔍 e + nella scheda Luci)
+        outer = size + 2 * self.RING if ring else size
+        super().__init__(master, width=outer, height=outer, corner_radius=outer // 2, fg_color="transparent",
+                         border_width=3 if ring else 0, border_color=BG)
         self.pack_propagate(False)
         self.grid_propagate(False)
         self.color, self.command, self.active = color, command, False
-        self.lbl = ctk.CTkLabel(self, text=text, text_color=color, font=ctk.CTkFont(size=icon_size, weight="bold"),
-                                fg_color="transparent")
+        self._pulsing = False
+        self._phase = 0.0
+        self.inner = ctk.CTkFrame(self, width=size, height=size, corner_radius=size // 2,
+                                  fg_color=dim(color, 0.16 if ring else 0.22), border_width=0)
+        self.inner.place(relx=0.5, rely=0.5, anchor="center")
+        self.lbl = ctk.CTkLabel(self.inner, text=text, text_color=dim(color, 0.75) if ring else color,
+                                font=ctk.CTkFont(size=icon_size, weight="bold"), fg_color="transparent")
         self.lbl.place(relx=0.5, rely=0.5, anchor="center")
-        for w in (self, self.lbl):
+        for w in (self, self.inner, self.lbl):
             w.bind("<Button-1>", lambda e: self.command())
             w.bind("<Enter>", lambda e: self._paint(hover=True))
             w.bind("<Leave>", lambda e: self._paint())
@@ -224,14 +235,34 @@ class CircleButton(ctk.CTkFrame):
     def set_active(self, active):
         self.active = active
         self._paint()
+        if active and self.ring and not self._pulsing:
+            self._pulsing = True
+            self._pulse()
 
     def _paint(self, hover=False):
         if self.active:
-            self.configure(fg_color=self.color if not hover else dim(self.color, 0.8))
+            self.inner.configure(fg_color=self.color if not hover else dim(self.color, 0.85))
             self.lbl.configure(text_color=BG)
-        else:
-            self.configure(fg_color=dim(self.color, 0.45 if hover else 0.22))
+        elif not self.ring:
+            self.inner.configure(fg_color=dim(self.color, 0.45 if hover else 0.22))
             self.lbl.configure(text_color=self.color)
+        else:
+            self.inner.configure(fg_color=dim(self.color, 0.4 if hover else 0.16))
+            self.lbl.configure(text_color=self.color if hover else dim(self.color, 0.75))
+            self.configure(border_color=dim(self.color, 0.3) if hover else BG)
+
+    def _pulse(self):
+        """Anello che si illumina e si attenua lentamente (~2 s per ciclo) finché il profilo è attivo."""
+        if not self.active or not self.winfo_exists():
+            self._pulsing = False
+            if self.winfo_exists():
+                self.configure(border_color=BG)
+            return
+        import math
+        self._phase = (self._phase + self.PULSE_MS / 2000.0) % 1.0
+        k = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(self._phase * 2 * math.pi))
+        self.configure(border_color=dim(self.color, k))
+        self.after(self.PULSE_MS, self._pulse)
 
 
 class Slider(ctk.CTkFrame):
@@ -1159,7 +1190,7 @@ class App(ctk.CTk):
         for i, (name, p) in enumerate(core.BUILTIN_PROFILES.items()):
             col = PROFILE_COLORS.get(name, CYAN)
             cell = ctk.CTkFrame(bar, fg_color="transparent")
-            cell.grid(row=0, column=i, padx=22)
+            cell.grid(row=0, column=i, padx=16)
             b = CircleButton(cell, p["icon"], lambda n=name: self.activate_profile(n), col, 58, 22)
             b.pack()
             lbl = ctk.CTkLabel(cell, text=t(name).upper(), text_color=dim(col, 0.8), font=font(11, "bold", mono=True))
@@ -1230,7 +1261,7 @@ class App(ctk.CTk):
         bar.grid(row=0, column=0, sticky="ew", pady=(4, 8))
 
         def icon(text, cmd, col):
-            return CircleButton(bar, text, cmd, col, 42, 18)
+            return CircleButton(bar, text, cmd, col, 42, 18, ring=False)
         icon("🔍", self.scan, CYAN).pack(side="left", padx=(4, 8))
         icon("+", lambda: AddDialog(self), MAGENTA).pack(side="left", padx=4)
         ghost_button(bar, t("Diagnostica PC"), lambda: DiagDialog(self), 120, 32).pack(side="right", padx=4)
@@ -1650,7 +1681,8 @@ class App(ctk.CTk):
             col = PROFILE_COLORS.get(name, CYAN)
             active = name == self.cfg.profile
             b.set_active(active)
-            self.prof_labels[name].configure(text_color=col if active else dim(col, 0.6))
+            self.prof_labels[name].configure(text_color=col if active else dim(col, 0.45),
+                                             font=font(12 if active else 11, "bold", mono=True))
         customs = core.custom_profile_names(self.cfg)
         if hasattr(self, "custom_menu"):
             self.custom_menu.configure(values=customs or ["—"])
