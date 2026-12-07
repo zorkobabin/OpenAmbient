@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.8.2"
+APP_VERSION = "1.8.3"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
@@ -1119,8 +1119,13 @@ class App(ctk.CTk):
             side="left", pady=(10, 0))
         self.btn = neon_button(head, t("▶  AVVIA"), self.toggle, GREEN, 130, 40, filled=True)
         self.btn.grid(row=0, column=2)
-        self.live = ctk.CTkLabel(head, text="", text_color=GREEN, font=font(12, "bold", mono=True))
-        self.live.grid(row=0, column=1, sticky="e", padx=(0, 14))
+        right = ctk.CTkFrame(head, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="e", padx=(0, 14))
+        self.live = ctk.CTkLabel(right, text="", text_color=GREEN, font=font(12, "bold", mono=True))
+        self.live.pack(side="right")
+        # cosa fa START con il profilo attivo: sync schermo / sync musica / luce fissa
+        self.mode_lbl = ctk.CTkLabel(right, text="", text_color=MUTED, font=font(11, "bold", mono=True))
+        self.mode_lbl.pack(side="right", padx=(0, 14))
         self._live_blink = False
         self.status = ctk.CTkLabel(head, text=t("> pronto"), text_color=MUTED, font=font(11, mono=True),
                                    wraplength=760, justify="left", anchor="w")
@@ -1626,7 +1631,21 @@ class App(ctk.CTk):
             self.restart_engine()
 
     # ---------------------------------------------------------------- profili
+    def update_mode_label(self):
+        """Descrizione accanto a START: cosa succede premendolo con il profilo attivo."""
+        if not hasattr(self, "mode_lbl"):
+            return
+        mode = self.cfg.mode
+        if mode == "statico":
+            text, col = t("LUCE FISSA · niente sync"), AMBER
+        elif mode == "musica":
+            text, col = t("SYNC MUSICA ›"), MAGENTA
+        else:
+            text, col = t("SYNC SCHERMO ›"), CYAN
+        self.mode_lbl.configure(text=text, text_color=col)
+
     def refresh_profiles(self):
+        self.update_mode_label()
         for name, b in self.prof_btns.items():
             col = PROFILE_COLORS.get(name, CYAN)
             active = name == self.cfg.profile
@@ -1765,6 +1784,9 @@ class App(ctk.CTk):
         elif self.cfg.mode == "statico":
             threading.Thread(target=core.static_light, args=(self.cfg,), daemon=True).start()
             self.set_status(t("luce fissa {k} K al {b}%.", k=self.cfg.static_temp, b=self.cfg.static_bri))
+            self.notify(t("«{name}» è un profilo a luce fissa: START accende solo la luce, senza sync. "
+                          "Per le luci che seguono lo schermo scegli Gaming o Cinema, per la musica scegli Musica.",
+                          name=t(self.cfg.profile)), AMBER, 9000)
         else:
             self.start_engine()
 

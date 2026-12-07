@@ -369,6 +369,12 @@ EN.update({
 })
 EN.update({
     "Govee (Bluetooth)": "Govee (Bluetooth)",
+    "LUCE FISSA · niente sync": "STATIC LIGHT · no sync", "SYNC MUSICA ›": "SYNC MUSIC ›",
+    "SYNC SCHERMO ›": "SYNC SCREEN ›",
+    "«{name}» è un profilo a luce fissa: START accende solo la luce, senza sync. "
+    "Per le luci che seguono lo schermo scegli Gaming o Cinema, per la musica scegli Musica.":
+        "«{name}» is a static-light profile: START only turns the light on, with no sync. For lights that "
+        "follow the screen pick Gaming or Cinema, for music pick Music.",
     "Non riesco a chiudere l'altra copia di OpenAmbient: probabilmente è stata aperta come "
     "amministratore. Chiudila dall'icona vicino all'orologio (tasto destro → Esci) oppure da "
     "Gestione attività, poi riapri OpenAmbient.":
