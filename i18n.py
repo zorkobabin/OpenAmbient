@@ -369,6 +369,11 @@ EN.update({
 })
 EN.update({
     "Govee (Bluetooth)": "Govee (Bluetooth)",
+    "Non riesco a chiudere l'altra copia di OpenAmbient: probabilmente è stata aperta come "
+    "amministratore. Chiudila dall'icona vicino all'orologio (tasto destro → Esci) oppure da "
+    "Gestione attività, poi riapri OpenAmbient.":
+        "I can't close the other copy of OpenAmbient: it was probably started as administrator. Close it from "
+        "the icon next to the clock (right-click → Quit) or from Task Manager, then open OpenAmbient again.",
     "Comando colore": "Colour command", "Automatico": "Automatic",
     "Ogni famiglia di luci Govee capisce un comando colore diverso. Se la luce si accende ma "
     "non cambia colore, prova A, B e C premendo «Prova» ogni volta: tieni quello con cui "

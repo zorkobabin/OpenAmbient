@@ -257,13 +257,20 @@ def close_instances(timeout: float = 3.0) -> int:
     for p in procs:
         try:
             p.terminate()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  (es. copia aperta come amministratore: non possiamo chiuderla)
             pass
-    _, alive = psutil.wait_procs(procs, timeout=timeout)
-    for p in alive:
+    # attesa una copia alla volta: se una non si lascia nemmeno osservare (Accesso negato) si va avanti
+    deadline = time.time() + timeout
+    for p in procs:
         try:
-            p.kill()
-        except Exception:  # noqa: BLE001
+            p.wait(max(0.1, deadline - time.time()))
+        except psutil.TimeoutExpired:
+            try:
+                p.kill()
+                p.wait(1.0)
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception:  # noqa: BLE001  (AccessDenied, NoSuchProcess…)
             pass
     return max(before, len(procs))
 

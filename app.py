@@ -17,7 +17,7 @@ import sysint
 from core import CENTER_MODES, LAYOUTS, ZONES, DeviceConfig
 
 APP_NAME = "OpenAmbient"
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.8.2"
 AUTOSTART_DELAY_MS = 8000          # all'accensione: attesa prima di accendere le luci (rete e programmi pronti)
 AUTHOR = "Zoran Pavlovic"
 
@@ -2128,11 +2128,31 @@ def _single_instance(auto: bool):
         return None
     if dlg.choice == "close":
         lock.release()
-        sysint.close_instances()
+        try:
+            sysint.close_instances()
+        except Exception:  # noqa: BLE001  (mai bloccare l'avvio per questo)
+            pass
         if lock.acquire(wait=6.0):
             return lock
+        _cannot_close_message()
     lock.release()
     return None
+
+
+def _cannot_close_message():
+    """Un'altra copia non si è lasciata chiudere (di solito: aperta «come amministratore»)."""
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showwarning("OpenAmbient", t(
+            "Non riesco a chiudere l'altra copia di OpenAmbient: probabilmente è stata aperta come "
+            "amministratore. Chiudila dall'icona vicino all'orologio (tasto destro → Esci) oppure da "
+            "Gestione attività, poi riapri OpenAmbient."), parent=root)
+        root.destroy()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 if __name__ == "__main__":
